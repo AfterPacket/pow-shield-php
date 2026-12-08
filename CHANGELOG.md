@@ -5,6 +5,18 @@ All notable changes to pow-shield-php.  Format: [Keep a Changelog](https://keepa
 
 ## [3.0.0-dev] - Unreleased (branch `dev`)
 
+### Item 4 - Behavioural detection and revocation
+
+#### Added
+- `PowDetect` / `PowHoneypot` / `PowBeacon` (`__ab/lib/Detect.php`): honeypot decoy paths (+ robots.txt `Disallow` decoy, off-screen `aria-hidden` `tabindex=-1` hidden link, optional injection),
+  signed same-origin asset-ratio beacon (`/__ab/beacon.php`, `Link: rel=preload`, hourly-bucketed token with no visitor data), velocity, 404 ratio (shutdown hook), default-tool / headless User-Agents
+  (scored; only an **empty** UA is refused, enforce mode).  Signals fold into one score; `AB_REVOKE_SCORE` (80) revokes the cookie id and forces tier 3 (or 403) for a TTL; the offender's prefix is penalised.
+- Every signal has `off|monitor|enforce` (default monitor); monitor totals are kept separately and logged ("would-revoke").  Signals are logged once per (cookie, signal) per window; ids in the log are daily-rotating hashes.
+- `/__ab/honeypot.php`, Apache `RewriteRule` / nginx `location ~*` routing for decoys (examples + installer), `ab-cli.php honeypot` (robots lines, hidden link, routing rules).
+- `PowToken::parse(..., allowExpired)` to identify a client by an expired cookie (honeypot), `PowToken::issue(..., iat)` for cache-safe bucketed tokens.
+- Tests (requirements (g), (h)): `DetectTest` unit (10) + integration (13) + nginx honeypot routing test; the test server gets a router that emulates the web-server decoy rule.
+- Docs: `docs/DETECTION.md`.
+
 ### Apache / nginx parity (docs + installer)
 
 - README rewritten: every server-specific step now has an Apache **and** an nginx variant (requirements table, quick install, manual install, secret, web-server

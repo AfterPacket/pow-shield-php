@@ -28,6 +28,8 @@ of a simulated visitor are sent in `CF-Connecting-IP` / `CF-JA4` headers, which 
 | (d) other TLS fingerprint re-challenged | `TlsBindTest`, `TlsTest`, `NginxTest :: nginx forwards TLS fingerprints…` |
 | (e) exclusion bypass attempts stay gated | `PathTest`, `GateTest :: (e) exclusion-bypass attempts stay gated` |
 | (f) login needs fresh PoW, difficulty rises with failures | `ActionTest` (unit + integration), `JsActionTest` |
+| (g) honeypot hit revokes the cookie | `DetectTest (integration)`, `DetectTest (unit)`, `NginxTest :: nginx: honeypot decoys…` |
+| (h) zero-beacon client flagged | `DetectTest :: (h) a ZERO-BEACON client…`, `beacon endpoint…` |
 | (i) human flow within target time | `GateTest :: (i) normal human flow…` |
 | (j) solve time per tier | `TierTimingTest` (table printed at the end of the run) |
 | nginx glue (pre-filter, hidden lib, limit_req) | `NginxTest` (needs nginx + php-cgi) |

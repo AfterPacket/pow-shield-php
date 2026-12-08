@@ -222,8 +222,12 @@ final class PowToken
     public const MAX_LEN = 4096;
     private const TYPES = ['chal', 'pass', 'act', 'bcn'];
 
-    /** @param array<string,mixed> $claims */
-    public static function issue(string $typ, array $claims, int $ttl, ?string $alg = null): string
+    /**
+     * @param array<string,mixed> $claims
+     * @param int|null $iat fixed issue time (default: now).  Used for tokens that must be IDENTICAL for every visitor
+     *                      within a time bucket (the beacon token), so that CDN-cached pages stay correct.
+     */
+    public static function issue(string $typ, array $claims, int $ttl, ?string $alg = null, ?int $iat = null): string
     {
         if (!in_array($typ, self::TYPES, true)) {
             throw new InvalidArgumentException('bad token type');
@@ -233,7 +237,7 @@ final class PowToken
         if ($signer === null) {
             throw new RuntimeException('signature algorithm not available/allowed: ' . $alg);
         }
-        $now = PowTime::now();
+        $now = $iat ?? PowTime::now();
         $payload = $claims;
         $payload['v'] = self::VERSION;
         $payload['alg'] = $alg;
@@ -251,9 +255,11 @@ final class PowToken
     }
 
     /**
+     * @param bool $allowExpired accept a correctly signed token whose `exp` has passed (to IDENTIFY a client by an expired cookie,
+     *                           e.g. when a honeypot is hit); never use it to grant access
      * @return array{0:bool,1:?array<string,mixed>,2:?string}  [ok, payload, error-code]
      */
-    public static function parse(string $token, string $expectTyp, ?int $now = null): array
+    public static function parse(string $token, string $expectTyp, ?int $now = null, bool $allowExpired = false): array
     {
         $now = $now ?? PowTime::now();
         if ($token === '' || strlen($token) > self::MAX_LEN) {
@@ -304,7 +310,7 @@ final class PowToken
         if (!is_int($iat) || !is_int($exp)) {
             return [false, null, 'format'];
         }
-        if ($exp < $now) {
+        if ($exp < $now && !$allowExpired) {
             return [false, null, 'expired'];
         }
         if ($iat > $now + 60) {

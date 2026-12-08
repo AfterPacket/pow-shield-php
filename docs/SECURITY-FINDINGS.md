@@ -1,5 +1,7 @@
 # Security findings (audit of pow-shield-php, branch `dev`)
 
+> pow-shield-php v3.0.0-dev
+
 Every finding was re-verified against the original code (`main` @ a64b353) before it was fixed.  "Test" names refer to
 `php tests/run.php` (see `tests/README.md`).  Line numbers are from the original files.
 
@@ -23,8 +25,17 @@ Every finding was re-verified against the original code (`main` @ a64b353) befor
 | F14 | Low | README timer example (`OnCalendar=hourly`) | **New.** Only one previous secret is kept, so hourly rotation invalidates a visitor's 6 h pass after 1-2 h. | Timer example is `daily`; docs say interval >= cookie TTL | - | **Fixed** (docs/config) |
 | F15 | Low | `pow.php:77,151,165` etc. | **New.** Global functions `h()`, `safe_rel_url()`, `client_ip()`, `b64url_*` collide when the gate is prepended into an application (CakePHP defines `h()`). | Everything is `Pow*` classes / `pow_`-prefixed | all suites load the library next to the test framework | **Fixed** (Item 1) |
 
-Items 2-4 add: TLS-fingerprint binding (F2 follow-up, done), per-action PoW, honeypots/beacon/behavioural detection and revocation.  Their
-statuses and the residual-risk discussion are appended below as they land.
+Items 2-4 (identity binding, per-request PoW for sensitive actions, behavioural detection) are new defences rather than findings; their notes follow.
+
+### Item 2 notes
+
+| Topic | Result |
+|-------|--------|
+| Cookie solved in a headless browser, replayed from curl/sqlmap/nuclei | re-challenged when the TLS fingerprint differs (`TlsBindTest (d)`); only possible when a trusted fingerprint source exists (Cloudflare headers, or a JA3/JA4 module) |
+| Spoofed fingerprint header from the internet | ignored, removed from `$_SERVER`, never turned into a binding (`TlsBindTest :: untrusted…`, `NginxTest :: nginx forwards TLS fingerprints…`) |
+| JA3 | unstable under Chrome's extension-order randomisation: soft by default |
+| h2 <-> h3 | tolerated (stable segments, QUIC-aware extension hash) |
+| Fingerprint unavailable | IP-prefix binding + stricter limit, never a hard failure.  A request that bypasses the proxy therefore carries no fingerprint: **firewall the origin** |
 
 ### Item 3 notes
 
@@ -38,12 +49,57 @@ statuses and the residual-risk discussion are appended below as they land.
 | Privacy | the account name is only ever an HMAC (never stored, logged or put in a token) |
 | Residual | an attacker with a real browser can still pay the work per attempt; the cost is what limits throughput (see docs/ACTIONS.md table) |
 
-### Item 2 notes
+### Item 4 notes
 
 | Topic | Result |
 |-------|--------|
-| Cookie solved in a headless browser, replayed from curl/sqlmap/nuclei | re-challenged when the TLS fingerprint differs (`TlsBindTest (d)`); only possible when a trusted fingerprint source exists (Cloudflare headers, or a JA3/JA4 module) |
-| Spoofed fingerprint header from the internet | ignored, removed from `$_SERVER`, never turned into a binding (`TlsBindTest :: untrusted…`, `NginxTest :: nginx forwards TLS fingerprints…`) |
-| JA3 | unstable under Chrome's extension-order randomisation: soft by default |
-| h2 <-> h3 | tolerated (stable segments, QUIC-aware extension hash) |
-| Fingerprint unavailable | IP-prefix binding + stricter limit, never a hard failure.  A request that bypasses the proxy therefore carries no fingerprint: **firewall the origin** |
+| Reconnaissance (`/.env`, `/.git`, `/backup.sql`, ...) | decoy paths routed to PHP; a hit revokes the cookie id, blocks the address for a TTL, penalises the prefix; answer is a plain 404 (`DetectTest (g)`) |
+| HTTP-library clients (curl, ffuf, nuclei, sqlmap, requests) | no beacon loads -> `beacon-missing`; tool User-Agents scored (tier up), only an *empty* UA refused; burst and 404-ratio signals; combined score revokes (`DetectTest (h)`, `signals FOLD`) |
+| False positives | every signal ships in `monitor`; the consequence of a revoke is one tier-3 solve, never a lock-out; the beacon is cache-safe (hourly token without visitor data) |
+| Privacy | hashed ids with a daily-rotating key, reason codes only, 7-day retention; no fingerprinting beyond opt-in keyed tags; no third parties |
+
+## Residual risks - what a determined agent can still do
+
+Be clear-eyed: this project raises the **cost and visibility** of automation; it does not make automation impossible.
+
+1. **A real browser at human speed passes.**  A multi-agent system that drives a real (headless or extension-based) browser, sets a normal User-Agent, fetches the beacon, never touches a decoy and
+   paces itself looks like a person to every signal here.  What remains is the PoW per identity and per sensitive action.
+2. **PoW is CPU work, and GPUs are fast.**  18-24 bits is 0.26-16.8 M SHA-256 evaluations: ~0.1-9 s for the in-browser solver (measured table in `docs/ACTIONS.md`), but milliseconds on a GPU or FPGA.  The gate
+   makes every identity (network prefix, cookie, account, action) *pay a round trip and a solve*, which breaks naive scanners and makes mass abuse linear in identities - it is not an economic barrier against an adversary
+   with accelerators.  The `PowHash` interface exists so a memory-hard function can be introduced later (it would need a WASM solver in the browser); none is implemented.
+3. **Fresh identities are cheap.**  Dropping the cookie / rotating the IP gives a new challenge at tier 0-1 (raised by the per-prefix penalty and, in enforce mode, tool User-Agents).  Binding stops *sharing* a pass,
+   not *buying a new one*.  Large IP pools (residential proxies, cloud ranges) and /24-/56 prefix granularity limit what binding can do; CGNAT shares a prefix between many humans.
+4. **TLS-fingerprint binding is only as good as the fingerprint.**  Tools that impersonate browser handshakes (uTLS, curl-impersonate) pass it; it needs a trusted fingerprint source (Cloudflare headers or a JA3/JA4 module)
+   and a locked-down origin; JA3 is unstable under Chrome's extension-order randomisation and is therefore soft by default.  A request that bypasses the fingerprinting proxy carries no fingerprint (no binding, stricter limit).
+5. **Behavioural signals are heuristics.**  They can be evaded by imitation and can misjudge text browsers, image-blocking clients and API consumers on HTML pages; hence `monitor` first and tier-3-not-ban as the consequence.
+6. **PHP-served requests only.**  Static files served by the web server never reach the gate; the cookie-shape pre-filter is not authentication.  Protect private downloads by serving them through PHP.
+7. **Shared secret.**  Every web node holds `AB_POW_SECRET`; whoever steals it can forge passes (symmetric design).  Rotate (daily), keep the file root-only, and note rotation keeps only one previous secret.
+8. **State store limits.**  APCu is per host/process group; the file store is bounded (oldest-expiring entries are evicted under an extreme flood, which can drop counters and, in the worst case, early denylist entries).
+   Multi-node deployments need a shared store (the WordPress plugin uses the object cache / options; a Redis `PowStore` would be a straightforward addition).
+9. **Operational.**  JavaScript is required (no CAPTCHA fallback, no server-side alternative for assistive tech that disables scripts); an HTML interstitial costs PHP time under a flood (rate limits exist at the edge and per IP).
+10. **Not executed in the test environment:** the Apache vhosts and ModSecurity rules (no Apache here; reviewed against the documentation) and `install.sh` on a real host (its generators are tested by rendering into a scratch directory).
+    nginx is exercised for real (nginx + php-cgi).  APCu is tested on Windows PHP 8.2 only.
+11. **WordPress plugin (F7)** is a separate repository; its port is tracked there.
+
+## Recommended staged rollout
+
+1. **Week 0 - observe.**  Deploy the whole `__ab/` tree, load the gate with `AB_GATE_MODE=monitor` and `AB_BIND_IP=monitor`; keep every other feature at its `monitor` default.  Read the JSON Lines decision log
+   (`ev:"gate"`, `ev:"monitor"`, `ev:"honeypot"`, `ev:"action"`): what *would* be challenged, bound-mismatched, revoked?
+2. **Week 1 - enforce the foundation.**  Add exclusions for webhooks/APIs (`AB_EXCLUDE_PATHS`), switch `AB_GATE_MODE=enforce` (default).  Verify with the three curl probes in the README.  Keep the rollback ready (`AB_GATE_MODE=monitor`).
+3. **Week 2 - identity.**  `AB_BIND_IP=enforce` is already the default; if you front with Cloudflare, strip the inbound fingerprint headers, then `AB_TLS_BIND=monitor` -> `enforce`.
+4. **Week 3 - sensitive actions.**  Wire the forms (`examples/login.php`), run `AB_ACTION_MODE_LOGIN=monitor`, then `enforce`; add registration, reset, search, comments.
+5. **Week 4 - detection.**  Decoy routing + robots.txt + hidden link, `AB_HONEYPOT_MODE=enforce` first (near-zero false positives), then the UA/velocity/404/beacon signals one by one.
+6. Throughout: rotate the secret daily, keep Cloudflare/Apache/nginx lists current, firewall the origin, review the log weekly.
+
+## Reproducing the evidence
+
+```bash
+php tests/run.php                       # everything: unit + localhost integration (about 4 minutes; ~130 tests)
+php tests/run.php --suite=unit          # seconds
+php tests/run.php --suite=integration   # php -S + auto_prepend_file (+ real nginx when AB_TEST_NGINX is set)
+php tests/run.php --full-tiers          # also solves a real 24-bit challenge and prints the per-tier timing table
+AB_TEST_NGINX=/usr/sbin/nginx php tests/run.php --filter=nginx    # shipped nginx examples against a real nginx + php-cgi
+php scripts/set-version.php --check     # version consistency
+```
+
+The harness only talks to 127.0.0.1 (`Loopback :: test harness hard-refuses every non-loopback target`).  Requirements (a)-(j) are mapped to tests in `tests/README.md`.

@@ -42,6 +42,7 @@ final class Server
         $this->docroot = $this->stateDir . DIRECTORY_SEPARATOR . 'docroot';
         @mkdir($this->docroot, 0700, true);
         copy($root . '/tests/site/index.php', $this->docroot . '/index.php');
+        copy($root . '/tests/site/router.php', $this->docroot . '/router.php');
         self::copyDir($root . '/__ab', $this->docroot . '/__ab');
         self::copyDir($root . '/examples', $this->docroot . '/examples');
         $envAll = array_merge(getenv(), $base, $env);
@@ -50,6 +51,7 @@ final class Server
             '-d', 'auto_prepend_file=' . $this->docroot . '/__ab/gate.php',
             '-d', 'display_errors=1',
             '-t', $this->docroot,
+            $this->docroot . '/router.php',
         ];
         $log = $this->stateDir . DIRECTORY_SEPARATOR . 'server.log';
         $spec = [0 => ['pipe', 'r'], 1 => ['file', $log, 'a'], 2 => ['file', $log, 'a']];

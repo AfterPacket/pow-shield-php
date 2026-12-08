@@ -49,7 +49,9 @@ The gate is a no-op on the CLI (cron jobs, artisan, wp-cli).
    the new pass inherits the cookie id; repeated rebinds revoke it (never a ban on first mismatch).  No fingerprint => IP-prefix
    binding plus a stricter per-cookie limit, never a hard failure.
 6. **Per-cookie rate limit** (`AB_CID_RATE`, default 240/min) => 429.
-7. **Challenge** – navigations get the interstitial page (HTTP 200, URL unchanged); everything else gets
+7. **Behavioural signals** (docs/DETECTION.md): velocity, asset-ratio beacon, 404 ratio, default-tool User-Agents; honeypot decoys and the address block are checked
+   *before* the cookie.  Enforced points >= `AB_REVOKE_SCORE` revoke the cookie id and force tier 3 (or 403) for a TTL.  Everything ships in `monitor`.
+8. **Challenge** – navigations get the interstitial page (HTTP 200, URL unchanged); everything else gets
    `403 {"ok":false,"error":"pow-required"}`.
 
 ## Tokens and cookies (format v3)

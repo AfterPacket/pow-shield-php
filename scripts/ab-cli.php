@@ -11,6 +11,7 @@ declare(strict_types=1);
  *   php scripts/ab-cli.php [--env-file FILE] revoke <cid|cookie-value>
  *   php scripts/ab-cli.php [--env-file FILE] gc
  *   php scripts/ab-cli.php [--env-file FILE] config
+ *   php scripts/ab-cli.php honeypot        (robots.txt lines, hidden link, Apache + nginx routing for the configured decoys)
  *   php scripts/ab-cli.php version
  *
  * --env-file reads the same file the web server includes:
@@ -65,6 +66,23 @@ switch ($cmd) {
         echo PowVersion::label(), ' (token format v', PowVersion::TOKEN_FORMAT, ', PHP ', PHP_VERSION, ")\n";
         exit(0);
 
+    case 'honeypot':
+        $alts = [];
+        foreach (PowHoneypot::rawPaths() as $p) {
+            $alts[] = str_replace('\\-', '-', preg_quote(ltrim($p, '/'), '#'));
+        }
+        $re = '^/(' . implode('|', $alts) . ')(/|$)';
+        echo "# robots.txt - compliant crawlers stay away, scrapers that mine Disallow lines for juicy paths do not\n";
+        echo implode("\n", PowHoneypot::robotsLines()), "\n\n";
+        echo "# hidden link (aria-hidden, tabindex=-1, off-screen): put before </body> in your layout, or set AB_HONEYPOT_INJECT=1\n";
+        echo PowHoneypot::linkHtml(), "\n\n";
+        echo "# Apache (vhost, before the pre-filter rules)\n";
+        echo 'RewriteRule ', $re, ' /__ab/honeypot.php [PT,L,NC]', "\n\n";
+        echo "# nginx (server block, regex location before the generic rules)\n";
+        echo 'location ~* ', $re, " {\n    rewrite ^ /__ab/honeypot.php last;\n}\n\n";
+        echo '# mode: ', PowHoneypot::mode(), "  (AB_HONEYPOT_MODE off|monitor|enforce); decoys must NOT exist on your site\n";
+        exit(0);
+
     case 'check':
         echo PowVersion::label(), "\n";
         $ok = true;
@@ -94,7 +112,7 @@ switch ($cmd) {
     case 'revoke':
         $v = $args[1] ?? '';
         if (strncmp($v, 'v3.', 3) === 0) {
-            [$okc, $p] = PowToken::parse($v, 'pass', PowTime::now() - 365 * 86400);
+            [$okc, $p] = PowToken::parse($v, 'pass', null, true);
             if (!$okc || !isset($p['cid'])) {
                 fwrite(STDERR, "cookie did not verify\n");
                 exit(1);
@@ -122,6 +140,6 @@ switch ($cmd) {
         exit(0);
 
     default:
-        echo "usage: ab-cli.php [--env-file FILE] check|revoke <cid|cookie>|gc|config|version\n";
+        echo "usage: ab-cli.php [--env-file FILE] check|revoke <cid|cookie>|gc|config|honeypot|version\n";
         exit($cmd === 'help' ? 0 : 2);
 }

@@ -18,7 +18,8 @@
 4. Add the exclusions you need, then switch to `AB_GATE_MODE=enforce` (the default).
 5. Update the web-server config from the new examples (`apache/…`, `nginx/…`): cookie pre-filter for v3, `/__ab/lib` denied, static-file
    skip only for existing files, vhost RewriteRule patterns with a leading `/`.
-6. Optional: bind to TLS fingerprints, per-action PoW, honeypots, beacons (each ships in `monitor`; see docs/CONFIG.md).
+6. Optional: bind to TLS fingerprints (`docs/CONFIG.md`), per-action PoW (`docs/ACTIONS.md`), honeypots / beacon / velocity / 404 ratio / tool UAs (`docs/DETECTION.md`).  Each ships in `monitor`.
+   Honeypots need the decoy routing rule from the new vhost examples (`RewriteRule … /__ab/honeypot.php [PT,L,NC]` / nginx `location ~* … { rewrite ^ /__ab/honeypot.php last; }`).
 
 ## Rotation interval
 

@@ -71,6 +71,12 @@ final class PowRisk
             $why[] = 'bot-path';
         }
 
+        $ua = PowDetect::uaPoints($r);                      // enforce mode only: a default-tool UA is SCORED, never hard-blocked
+        if ($ua > 0) {
+            $score += $ua;
+            $why[] = 'ua-' . PowDetect::uaClass($r->ua)['class'];
+        }
+
         if (PowState::lookup('pen', PowBind::prefixId($r->ip)) !== null) {
             $score += 40;
             $why[] = 'prefix-penalty';

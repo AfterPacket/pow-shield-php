@@ -61,6 +61,14 @@ server {
     location ^~ /__ab/lib/ { return 404; }
     location ^~ /__ab/ext/ { return 404; }
 
+    # ---- honeypot decoys: paths that do NOT exist on this site are routed to PHP so that hits are recorded -------
+    # (AB_HONEYPOT_MODE: monitor by default = log + 404, enforce = revoke the cookie + block the address).
+    # Keep in sync with AB_HONEYPOT_PATHS (`php scripts/ab-cli.php honeypot` prints it); never list a path the site serves.
+    # This regex location comes BEFORE the generic dotfile/static rules, so a `.git`/`.env` deny rule elsewhere cannot hide the hit.
+    location ~* ^/(\.env|\.env\.local|\.env\.production|\.env\.bak|\.git|\.aws|\.ssh|backup\.sql|dump\.sql|internal-backup)(/|$) {
+        rewrite ^ /__ab/honeypot.php last;
+    }
+
     # ---- PoW endpoints: own edge rate limit, never cached ------------------------------------
     location = /__ab/pow.php {
         limit_req zone=ab_pow burst=20 nodelay;

@@ -652,6 +652,9 @@ emit_prefilter_block() {
     # 1) the anti-bot endpoints themselves (prevents loops)
     RewriteRule ^/__ab/ - [L]
 
+    # 1b) honeypot decoys (paths that do not exist on this site) go to PHP so hits are recorded (AB_HONEYPOT_PATHS)
+    RewriteRule ^/(\.env|\.env\.local|\.env\.production|\.env\.bak|\.git|\.aws|\.ssh|backup\.sql|dump\.sql|internal-backup)(/|$) /__ab/honeypot.php [PT,L,NC]
+
     # 2) pre-filter GET/HEAD only. The PHP gate also refuses POST/PUT/DELETE without a valid cookie.
     RewriteCond %{REQUEST_METHOD} !^(GET|HEAD)$ [NC]
     RewriteRule ^ - [L]
@@ -992,6 +995,9 @@ server {
 
     location ^~ /__ab/lib/ { return 404; }
     location ^~ /__ab/ext/ { return 404; }
+    location ~* ^/(\.env|\.env\.local|\.env\.production|\.env\.bak|\.git|\.aws|\.ssh|backup\.sql|dump\.sql|internal-backup)(/|\$) {
+        rewrite ^ /__ab/honeypot.php last;
+    }
     location = /__ab/pow.php        { limit_req zone=ab_pow burst=20 nodelay; limit_req_status 429; include snippets/ab_pow_php.conf; }
     location = /__ab/pow-verify.php { limit_req zone=ab_pow_verify burst=5 nodelay; limit_req_status 429; include snippets/ab_pow_php.conf; }
     location = /__ab/beacon.php     { limit_req zone=ab_pow_misc burst=60 nodelay; limit_req_status 429; include snippets/ab_pow_php.conf; }

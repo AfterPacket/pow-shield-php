@@ -34,6 +34,7 @@ the web-server configuration is only a cheap pre-filter and edge rate limit.
 - ✅ **Authoritative gate** `__ab/gate.php`: verifies the HMAC pass cookie on **every PHP request, every method**, plus the library `__ab/lib/`
 - ✅ Challenge page `__ab/pow.php` (nonce-based CSP, Web Worker solver `__ab/solver.js`, version shown in the footer) and verifier `__ab/pow-verify.php` (single-use tokens, identity binding)
 - ✅ **Identity binding**: network prefix (/24, /56) and optional TLS fingerprint (JA4, JA3 fallback); per-cookie rate limit; server-side revocation
+- ✅ **Behavioural detection**: honeypots, asset-ratio beacon, velocity / 404 ratio, default-tool UAs -> one score -> revoke + tier 3 (all in `monitor` by default) - see [`docs/DETECTION.md`](docs/DETECTION.md)
 - ✅ **Per-request PoW for sensitive actions** (`__ab/action.php`, `action.js`, `pow_action_*` helpers, `examples/login.php`) - see [`docs/ACTIONS.md`](docs/ACTIONS.md)
 - ✅ **Apache** examples (`apache/`) **and nginx** examples (`nginx/`): vhost/server block, cookie-shape pre-filter, clean URLs, real-IP restoration
 - ✅ Edge rate limits: ModSecurity rules (Apache) / `limit_req` zones (nginx)
@@ -118,6 +119,8 @@ pow-shield-php/
 │  ├─ pow.php              # challenge page
 │  ├─ pow-verify.php       # verifies the PoW, issues the pass cookie
 │  ├─ action.php, action.js# per-request PoW for sensitive actions
+│  ├─ beacon.php           # asset-ratio beacon (1x1 GIF)
+│  ├─ honeypot.php         # landing point for decoy paths
 │  ├─ solver.js            # Web Worker PoW solver
 │  ├─ pow_tier.php         # procedural wrappers (backwards compatible)
 │  ├─ lib/                 # library: tokens, keys, store, path, net, tls, risk, action, ...
@@ -321,7 +324,7 @@ PoW is application-layer cost: it helps against bot spam, naive floods and large
 
 Full notes: [`docs/cloudflare-notes.md`](docs/cloudflare-notes.md).  Important settings:
 - ❌ **Bot Fight Mode / "Stop Bot Attack"**: OFF (it interferes with PoW)
-- 🚫 **Cache bypass** for `/__ab/pow.php`, `/__ab/pow-verify.php`, `/__ab/action.php`, `/__ab/beacon.php`, `/__ab/honeypot.php`
+- 🚫 **Cache bypass** for `/__ab/pow.php`, `/__ab/pow-verify.php`, `/__ab/action.php`, `/__ab/beacon.php`, `/__ab/honeypot.php` (and consider *Early Hints* off if you enforce the beacon)
 - 🌍 **Restore the real client IP from Cloudflare ranges only** - Apache `mod_remoteip` (`apache/conf-available/cloudflare-realip.conf.example`) or nginx `realip`
   (`nginx/conf.d/cloudflare-realip.conf.example`); keep the lists current with `scripts/update-cloudflare-ips.sh.example` (writes the Apache, nginx, ModSecurity and PHP-gate formats)
 - 🔒 **Firewall the origin** to Cloudflare's ranges, otherwise anyone can bypass Cloudflare and spoof headers
@@ -337,7 +340,7 @@ new detections and optional features to `monitor`.
 
 1. Deploy with `AB_GATE_MODE=monitor` (+ `AB_BIND_IP=monitor`): nothing is blocked; read `ev:"gate"` entries (`dec:"challenge"`, reason codes such as `no-cookie`, `cookie-sig`, `ipb-mismatch`) in the decision log.
 2. Add exclusions for webhooks/APIs (`AB_EXCLUDE_PATHS=/webhooks,/api/callback`, the gate also covers POST), then `AB_GATE_MODE=enforce` (the default).
-3. Turn on binding/detection one at a time in `monitor`: `AB_TLS_BIND`, `AB_ACTION_MODE_LOGIN` ...; flip each to `enforce` after a week of clean logs.
+3. Turn on binding/detection one at a time in `monitor`: `AB_TLS_BIND`, `AB_ACTION_MODE_LOGIN`, `AB_HONEYPOT_MODE`, `AB_BEACON_MODE`, ...; flip each to `enforce` after a week of clean logs (honeypot first).
 4. Rollback at any time: `AB_GATE_MODE=monitor|off`, or remove the `auto_prepend_file` line.  Upgrading from v1/v2: [`docs/MIGRATION.md`](docs/MIGRATION.md) (also covers rollback).
 
 ---
@@ -359,6 +362,22 @@ Working example: [`examples/login.php`](examples/login.php); full documentation:
 
 ---
 
+## 🕵️ Behavioural detection and revocation
+
+Watches what a client does *after* it passed, keyed by the random pass-cookie id (no fingerprinting, no third parties) - all signals ship in **`monitor`**:
+
+| Signal | Idea |
+|--------|------|
+| **Honeypots** | decoy paths that do not exist on your site (`/.env`, `/.git`, `/backup.sql`, ...), a `robots.txt` `Disallow` decoy and an off-screen, `aria-hidden`, `tabindex=-1` link; a hit revokes the cookie, blocks the address for a TTL, logs it |
+| **Asset-ratio beacon** | a signed 43-byte same-origin image announced with `Link: rel=preload`; many HTML loads with zero beacon loads add risk |
+| **Velocity / 404 ratio** | far-above-human request bursts; clients that mostly ask for things that do not exist |
+| **Default-tool User-Agents** | python-requests, Go-http-client, curl, nuclei, sqlmap, ffuf, headless Chrome ... are *scored* (tier up), never blocked; only an **empty** UA is refused (enforce) |
+
+Signals fold into one score; reaching `AB_REVOKE_SCORE` (80) revokes the cookie id and forces **tier 3** (or 403) for a TTL.  Route the decoys to PHP with the shipped Apache/nginx rule
+(`php scripts/ab-cli.php honeypot` prints it plus the robots.txt lines and the hidden link).  Full guide: [`docs/DETECTION.md`](docs/DETECTION.md).
+
+---
+
 ## ⚙️ Configuration at a glance
 
 Settings are environment variables (`SetEnv` on Apache, `fastcgi_param` on nginx, `env[]` in php-fpm).  The full reference is [`docs/CONFIG.md`](docs/CONFIG.md).
@@ -376,6 +395,8 @@ Settings are environment variables (`SetEnv` on Apache, `fastcgi_param` on nginx
 | `AB_ACTION_MODE[_<ACTION>]` | `monitor` | per-request PoW for sensitive actions |
 | `AB_TRUSTED_PROXIES[_FILE]`, `AB_REALIP_HEADER` | none | who may set the forwarded client address |
 | `AB_STATE_DIR`, `AB_STORE` | `<tmp>/ab_pow_state_v3`, `auto` | state store (APCu when available) and decision-log location |
+| `AB_REVOKE_SCORE` | `80` | enforced detection points that revoke a pass cookie |
+| `AB_HONEYPOT_MODE`, `AB_BEACON_MODE`, `AB_VELOCITY_MODE`, `AB_RATIO404_MODE`, `AB_UA_MODE` | `monitor` | behavioural signals (`off|monitor|enforce`) |
 | `AB_SHOW_VERSION` | `1` | show `PoW Shield v<version>` on the challenge page |
 
 ---
@@ -437,7 +458,7 @@ All traffic stays on 127.0.0.1 (the harness refuses any other target).  See [`te
 
 ## 📚 More documentation
 
-[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) · [`docs/CONFIG.md`](docs/CONFIG.md) · [`docs/ACTIONS.md`](docs/ACTIONS.md) · [`docs/MIGRATION.md`](docs/MIGRATION.md) (migration + rollback) ·
+[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) · [`docs/CONFIG.md`](docs/CONFIG.md) · [`docs/ACTIONS.md`](docs/ACTIONS.md) · [`docs/DETECTION.md`](docs/DETECTION.md) · [`docs/MIGRATION.md`](docs/MIGRATION.md) (migration + rollback) ·
 [`docs/SECURITY-FINDINGS.md`](docs/SECURITY-FINDINGS.md) · [`docs/apache.md`](docs/apache.md) · [`docs/nginx.md`](docs/nginx.md) · [`docs/checklist.md`](docs/checklist.md) ·
 [`docs/cloudflare-notes.md`](docs/cloudflare-notes.md) · [`docs/post-quantum-tls.md`](docs/post-quantum-tls.md) · [`CHANGELOG.md`](CHANGELOG.md)
 

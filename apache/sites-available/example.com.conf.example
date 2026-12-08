@@ -184,6 +184,12 @@
   # 1) Skip the anti-bot endpoints themselves (prevents loops)
   RewriteRule ^/__ab/ - [L]
 
+  # 1b) honeypot decoys: paths that do NOT exist on this site are routed to PHP so that hits are recorded
+  #     (AB_HONEYPOT_MODE: monitor by default = log + 404, enforce = revoke the cookie + block the address).
+  #     Keep this list in sync with AB_HONEYPOT_PATHS (`php scripts/ab-cli.php honeypot` prints it) and never
+  #     list a path your site really serves.
+  RewriteRule ^/(\.env|\.env\.local|\.env\.production|\.env\.bak|\.git|\.aws|\.ssh|backup\.sql|dump\.sql|internal-backup)(/|$) /__ab/honeypot.php [PT,L,NC]
+
   # 2) Pre-filter GET/HEAD only.  POST/PUT/DELETE are NOT skipped by the gate: the PHP gate
   #    refuses them with 403 unless the pass cookie verifies (this closes the old
   #    "POST bypasses PoW" hole that scanners such as sqlmap exploited).

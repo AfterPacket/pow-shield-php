@@ -96,6 +96,12 @@ Protected content
 
 Everything above applies to nginx as well; see `docs/nginx.md`.  Use `nginx/conf.d/cloudflare-realip.conf.example` for the real-IP restoration.
 
+## Early Hints and the beacon
+
+The asset-ratio beacon (docs/DETECTION.md) is announced with a `Link: <…/beacon.php?t=…>; rel=preload; as=image` response header.  The token is identical for every visitor within the hour (no visitor
+data), so Cloudflare caching / **Early Hints** replaying it cannot credit the wrong cookie, but a cached HTML page would still not carry per-visit information: keep protected HTML uncached and consider
+switching *Speed > Optimization > Early Hints* off for the zone if you enable `AB_BEACON_MODE=enforce`.
+
 ## Cloudflare bot-protection headers (TLS fingerprints)
 
 If you enable the Managed Transform **"Add bot protection headers"**, Cloudflare adds request headers including `cf-ja3-hash` and `cf-ja4` (the TLS client

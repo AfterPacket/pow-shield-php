@@ -50,7 +50,7 @@ final class PowGate
         $v = self::evaluate($r);
         if ($v->decision !== 'allow') {
             PowLog::event('gate', $v->reason, ['dec' => $v->decision, 'mode' => $mode, 'cid' => $v->cid ?? ($v->pcid ?? ''), 'tier' => $v->minTier], $r);
-            if ($mode === 'monitor' && $v->decision !== 'error') {
+            if ($mode === 'monitor' && !in_array($v->decision, ['error', 'decoy'], true)) {
                 return new PowVerdict('allow', 'monitor:' . $v->reason);
             }
         }
@@ -76,6 +76,30 @@ final class PowGate
         if ($err !== null) {
             PowLog::event('config', 'bad-secret', ['err' => $err]);
             return new PowVerdict('error', 'bad-secret');
+        }
+
+        // 2b. behavioural front line (Item 4): honeypot IP block, decoy paths, empty User-Agent
+        if (PowHoneypot::blocked($r)) {
+            return new PowVerdict('block', 'ip-blocked');
+        }
+        if (PowHoneypot::mode() !== 'off' && PowHoneypot::isDecoy($r)) {
+            PowHoneypot::hit($r, 'path');
+            if (PowHoneypot::mode() === 'enforce') {
+                return new PowVerdict('decoy', 'honeypot');
+            }
+        }
+        $um = PowDetect::uaMode();
+        if ($um !== 'off' && trim($r->ua) === '') {
+            if ($um === 'enforce') {
+                return new PowVerdict('block', 'empty-ua');          // the ONLY hard block among the UA signals
+            }
+            try {
+                if (PowState::once('sigip', 'empty-ua|' . $r->ip, 600)) {
+                    PowLog::event('monitor', 'empty-ua', [], $r);
+                }
+            } catch (PowStoreException $e) {
+                // log only
+            }
         }
 
         // 3. the cookie
@@ -181,6 +205,26 @@ final class PowGate
             }
         }
 
+        // 7. behavioural signals folded into one score; crossing the threshold revokes the cookie id and forces tier 3
+        //    (or a 403) for AB_REVOKE_TTL.  Monitor-mode signals are summed separately and only logged.
+        $det = PowDetect::assess($r, $cid);
+        $thr = PowDetect::threshold();
+        if ($det['enforced'] >= $thr) {
+            PowRevoke::revoke($cid, 'score:' . implode('+', $det['enf']), $r);
+            $v = PowConfig::get('AB_REVOKE_ACTION', 'tier3') === 'block' ? new PowVerdict('block', 'score') : self::challenge('score', 3);
+            $v->cid = $cid;
+            return $v;
+        }
+        if ($det['all'] >= $thr) {
+            try {
+                if (PowState::once('sig', $cid . '|would-revoke', PowDetect::window())) {
+                    PowLog::event('monitor', 'would-revoke', ['cid' => $cid, 'pts' => $det['all'], 'sigs' => implode('+', $det['names'])], $r);
+                }
+            } catch (PowStoreException $e) {
+                // log only
+            }
+        }
+
         $v = new PowVerdict('allow', 'ok');
         $v->cid = $cid;
         $v->strict = $strict;
@@ -192,6 +236,34 @@ final class PowGate
         $v = new PowVerdict('challenge', $reason);
         $v->minTier = $minTier;
         return $v;
+    }
+
+    /**
+     * Work to do once a request has been let through: the beacon header, the response-code recorder for the 404 ratio and the
+     * optional hidden honeypot link.  Only for verified passes (`$v->cid`), never for endpoints / excluded paths.
+     */
+    public static function afterAllow(PowRequest $r, PowVerdict $v): void
+    {
+        if ($v->decision !== 'allow' || $v->cid === null) {
+            return;
+        }
+        $nav = $r->isNavigation() && $r->method === 'GET';
+        if ($nav && PowBeacon::mode() !== 'off' && !headers_sent()) {
+            header('Link: ' . PowBeacon::linkHeader(), false);          // append, never replace the application's own Link headers
+        }
+        $cid = $v->cid;
+        if (PowConfig::mode('AB_RATIO404_MODE', 'monitor') !== 'off') {
+            register_shutdown_function(static function () use ($cid): void {
+                try {
+                    PowDetect::recordResponse($cid, (int)http_response_code());
+                } catch (Throwable $e) {
+                    // never break a response because of bookkeeping
+                }
+            });
+        }
+        if ($nav && PowHoneypot::mode() !== 'off' && PowConfig::bool('AB_HONEYPOT_INJECT', false)) {
+            ob_start([PowHoneypot::class, 'inject']);
+        }
     }
 
     /** Sends the response for non-allow verdicts and exits. */
@@ -216,6 +288,12 @@ final class PowGate
                 header('Cache-Control: no-store');
                 header('Retry-After: ' . max(1, $v->retryAfter));
                 echo 'Too many requests.';
+                exit;
+            case 'decoy':
+                http_response_code(PowConfig::int('AB_HONEYPOT_STATUS', 404, 200, 599));
+                header('Content-Type: text/plain; charset=utf-8');
+                header('Cache-Control: no-store');
+                echo 'Not Found.';
                 exit;
             case 'block':
                 http_response_code(403);
@@ -247,6 +325,7 @@ function pow_gate_run(): void
         $r = PowRequest::fromGlobals();
         $v = PowGate::decide($r);
         PowGate::respond($v, $r);
+        PowGate::afterAllow($r, $v);
     } catch (Throwable $e) {
         error_log('pow-shield gate error: ' . get_class($e) . ': ' . $e->getMessage());
         if (!PowConfig::bool('AB_FAIL_OPEN', false)) {

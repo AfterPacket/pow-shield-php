@@ -152,3 +152,21 @@ T::test('nginx forwards TLS fingerprints to PHP ONLY when the TCP peer is Cloudf
         T::ok(strpos($b->get('/x')['body'], 'APP-OK') !== false, 'nothing to compare => IP-prefix binding only, no hard failure');
     }, false);
 });
+
+T::test('nginx: honeypot decoys are routed to PHP (regex location before the generic rules) and enforced', function () {
+    t_ngx_skip();
+    t_ngx(['AB_HONEYPOT_MODE' => 'enforce', 'AB_HONEYPOT_BLOCK_IP' => '1'], function (NginxServer $s) {
+        $c = new Client($s->port, '198.51.100.7');
+        $r = $c->get('/.env');
+        T::eq(404, $r['status']);
+        T::eq('Not Found.', $r['body']);
+        $after = $c->get('/');
+        T::eq(403, $after['status'], 'the address is blocked after the hit');
+        $log = $s->log();
+        T::ok(count(array_filter($log, fn($e) => ($e['ev'] ?? '') === 'honeypot')) >= 1, 'hit recorded through nginx -> php-cgi');
+        $other = new Client($s->port, '203.0.113.9');
+        T::ok(strpos($other->get('/')['body'], '/pow-verify.php') !== false, 'other addresses still get the challenge');
+        T::eq(404, (new Client($s->port, '203.0.113.10'))->get('/.git/config')['status']);
+        T::eq(404, (new Client($s->port, '203.0.113.11'))->get('/internal-backup/old/dump')['status']);
+    });
+});

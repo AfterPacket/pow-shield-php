@@ -93,6 +93,21 @@ Full description in `docs/ACTIONS.md`.  Summary: `AB_ACTIONS` (`login,register,r
 `AB_ACTION_BITS_BASE` (18), `AB_ACTION_BITS_MAX` (24, hard cap), `AB_ACTION_TTL` (<= 120), `AB_ACTION_FAIL_WINDOW` (900), `AB_ACTION_LOCKOUT` (off),
 `AB_LOCKOUT_FAILS`, `AB_LOCKOUT_SECONDS`, `AB_ACTION_CHALLENGE_RATE` (60/min per IP).
 
+## Behavioural detection and revocation (Item 4)
+
+Full description in `docs/DETECTION.md`.  Each signal has its own mode (`off|monitor|enforce`, default **monitor**).
+
+| Variable | Default | Meaning |
+|----------|---------|---------|
+| `AB_REVOKE_SCORE` | `80` | enforced points at which a pass cookie is revoked (10-100) |
+| `AB_REVOKE_ACTION` / `AB_REVOKE_TTL` | `tier3` / `21600` | forced tier 3 (24 bits) or `block` (403); how long the revocation lasts |
+| `AB_DETECT_WINDOW` | `1800` | seconds the load / beacon / 404 counters run |
+| `AB_HONEYPOT_MODE` | `monitor` | decoy paths: `AB_HONEYPOT_PATHS` (comma list, must not exist on the site), `AB_HONEYPOT_BLOCK_IP` (1), `AB_HONEYPOT_BLOCK_TTL` (3600), `AB_HONEYPOT_STATUS` (404), `AB_HONEYPOT_LINK` (`/internal-backup/`), `AB_HONEYPOT_INJECT` (0: insert the hidden link before `</body>`) |
+| `AB_BEACON_MODE` | `monitor` | asset-ratio beacon: `AB_BEACON_MIN_LOADS` (8), `AB_BEACON_POINTS` (30), `AB_BEACON_LOW_POINTS` (15), `AB_BEACON_RATE` (600/min per IP) |
+| `AB_VELOCITY_MODE` | `monitor` | `AB_VELOCITY_MAX` (30), `AB_VELOCITY_WINDOW` (10 s), `AB_VELOCITY_POINTS` (25) |
+| `AB_RATIO404_MODE` | `monitor` | `AB_RATIO404_MIN` (15), `AB_RATIO404_PCT` (50), `AB_RATIO404_POINTS` (35) |
+| `AB_UA_MODE` | `monitor` | `AB_UA_TOOLS`, `AB_UA_HEADLESS` (lists), `AB_UA_TOOL_POINTS` (30), `AB_UA_HEADLESS_POINTS` (20); **empty UA = 403 in enforce** |
+
 ## Algorithms
 
 | Variable | Default | Meaning |
@@ -119,5 +134,6 @@ Decision log fields: `ts`, `ev` (`gate`, `challenge`, `verify`, `revoke`, `monit
 (HMAC with a **daily-rotating** key: not reversible, not linkable across days), `path` (canonical, no query).  Raw IPs, raw
 User-Agents, cookies, usernames and query strings are never written.
 
-Reason codes: `no-cookie`, `cookie-sig|typ|alg|format|expired|legacy|future`, `ua-mismatch`, `revoked`, `ipb-mismatch`,
+Reason codes (Item 4 additions: `honeypot`, `ip-blocked`, `empty-ua`, `rebind-flood`, `score:<signals>`, `would-revoke`, `beacon-missing`, `beacon-low`, `velocity`, `ratio404`, `ua-tool`, `ua-headless`):
+`no-cookie`, `cookie-sig|typ|alg|format|expired|legacy|future`, `ua-mismatch`, `revoked`, `ipb-mismatch`,
 `cid-rate`, `bad-secret`; verify: `ok`, `pow`, `replay`, `sig`, `typ`, `alg`, `ip-bind`, `ua-mismatch`, `bits-range`, `ph`, `rate`, `store`.
