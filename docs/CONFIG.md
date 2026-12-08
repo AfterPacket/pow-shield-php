@@ -87,6 +87,12 @@ Trust and stripping:
 * Without a proxy (direct TLS) use a JA3/JA4 module and pass its value through `AB_TLS_JA4`/`AB_TLS_JA3`.
 * Lock the origin to Cloudflare's ranges; a request that bypasses the proxy carries no trusted fingerprint (it is treated as "none", see above).
 
+## Per-request PoW on sensitive actions (Item 3)
+
+Full description in `docs/ACTIONS.md`.  Summary: `AB_ACTIONS` (`login,register,reset,search,comment`), `AB_ACTION_MODE[_<ACTION>]` (`monitor` default),
+`AB_ACTION_BITS_BASE` (18), `AB_ACTION_BITS_MAX` (24, hard cap), `AB_ACTION_TTL` (<= 120), `AB_ACTION_FAIL_WINDOW` (900), `AB_ACTION_LOCKOUT` (off),
+`AB_LOCKOUT_FAILS`, `AB_LOCKOUT_SECONDS`, `AB_ACTION_CHALLENGE_RATE` (60/min per IP).
+
 ## Algorithms
 
 | Variable | Default | Meaning |

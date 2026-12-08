@@ -139,10 +139,21 @@
     throw new Error('max-iterations');
   }
 
-  var api = { solve: solve, digestHex: digestHex };
+  /**
+   * Search `count` counters starting at `start` (main-thread fallback that yields to the UI between slices).
+   * @returns {number} the solving counter, or -1 when none was found in the slice
+   */
+  function solveRange(token, bits, start, count) {
+    try { return solve(token, bits, { start: start, maxIter: count }); }
+    catch (e) { if (e && e.message === 'max-iterations') return -1; throw e; }
+  }
+
+  var api = { solve: solve, solveRange: solveRange, digestHex: digestHex };
 
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = api;
+  } else if (typeof window !== 'undefined') {
+    window.PowSolver = api;                     // loaded with <script> by action.js when Workers are unavailable
   }
   if (typeof self !== 'undefined' && typeof self.postMessage === 'function' &&
       typeof window === 'undefined' && typeof importScripts === 'function') {

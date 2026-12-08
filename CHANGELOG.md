@@ -13,6 +13,19 @@ All notable changes to pow-shield-php.  Format: [Keep a Changelog](https://keepa
   header.  `php scripts/set-version.php X.Y.Z` updates all locations, `--check` (also a unit test) fails on drift.  The token format has its own
   version (`v3`); the two are independent.  No git tag or release is created by the project tooling.
 
+### Item 3 - Per-request PoW on sensitive actions
+
+#### Added
+- `PowAction` (`__ab/lib/Action.php`): challenge `typ=act` bound to action, IP prefix, pass-cookie id, User-Agent and the HMAC of the account name,
+  `jti` consumed atomically, `exp <= 120 s`.  Difficulty (base 18, **cap 24 bits**) rises with failures per address, per hashed account and globally;
+  re-evaluated at verify time; escalation instead of lock-out; optional soft lock-out (`AB_ACTION_LOCKOUT`); generic message for every failure;
+  existing and unknown accounts are indistinguishable.  Modes `off|monitor|enforce` (default `monitor`), per action.
+- `/__ab/action.php` (challenge endpoint: POST only, same-site only, rate limited) and `/__ab/action.js` (Web Worker solver with main-thread
+  fallback, `aria-live` status, keeps the clicked submit button).
+- Helpers for non-WordPress apps: `pow_action_challenge()`, `pow_action_verify()`, `pow_action_record_failure()/_success()`,
+  `pow_action_form_attrs()/_form_fields()`; working example `examples/login.php`; `docs/ACTIONS.md`.
+- Tests: `ActionTest` (unit, 12), `JsActionTest` (action.js in a DOM stub under Node, Worker + fallback, result verified by PHP), `ActionTest` (integration).
+
 ### Item 2 - Bind the pass to client identity
 
 #### Added

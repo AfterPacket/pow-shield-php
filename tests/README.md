@@ -25,7 +25,9 @@ of a simulated visitor are sent in `CF-Connecting-IP` / `CF-JA4` headers, which 
 | (a) forged cookie rejected | `GateTest :: (a) forged cookies are rejected` |
 | (b) token replay rejected | `GateTest :: (b) token replay is rejected`, `StoreTest :: atomicity across processes` |
 | (c) other IP prefix re-challenged | `GateTest :: (c) cookie replayed from a different IP prefix…` |
+| (d) other TLS fingerprint re-challenged | `TlsBindTest`, `TlsTest`, `NginxTest :: nginx forwards TLS fingerprints…` |
 | (e) exclusion bypass attempts stay gated | `PathTest`, `GateTest :: (e) exclusion-bypass attempts stay gated` |
+| (f) login needs fresh PoW, difficulty rises with failures | `ActionTest` (unit + integration), `JsActionTest` |
 | (i) human flow within target time | `GateTest :: (i) normal human flow…` |
 | (j) solve time per tier | `TierTimingTest` (table printed at the end of the run) |
 | nginx glue (pre-filter, hidden lib, limit_req) | `NginxTest` (needs nginx + php-cgi) |

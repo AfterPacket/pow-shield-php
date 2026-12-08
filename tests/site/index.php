@@ -7,6 +7,10 @@
 $uri = $_SERVER['REQUEST_URI'] ?? '/';
 $path = parse_url($uri, PHP_URL_PATH) ?: '/';
 
+if ($path === '/login') {
+    require __DIR__ . '/examples/login.php';          // the shipped non-WordPress example (copied by the harness)
+    return;
+}
 if ($path === '/missing-page') {
     http_response_code(404);
     echo 'NOT FOUND PAGE';

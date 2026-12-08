@@ -43,6 +43,7 @@ final class Server
         @mkdir($this->docroot, 0700, true);
         copy($root . '/tests/site/index.php', $this->docroot . '/index.php');
         self::copyDir($root . '/__ab', $this->docroot . '/__ab');
+        self::copyDir($root . '/examples', $this->docroot . '/examples');
         $envAll = array_merge(getenv(), $base, $env);
         $cmd = [
             PHP_BINARY, '-S', '127.0.0.1:' . $this->port,

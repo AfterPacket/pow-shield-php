@@ -26,6 +26,18 @@ Every finding was re-verified against the original code (`main` @ a64b353) befor
 Items 2-4 add: TLS-fingerprint binding (F2 follow-up, done), per-action PoW, honeypots/beacon/behavioural detection and revocation.  Their
 statuses and the residual-risk discussion are appended below as they land.
 
+### Item 3 notes
+
+| Topic | Result |
+|-------|--------|
+| Credential stuffing / brute force | every attempt needs fresh, single-use, per-action work; difficulty rises per address, per hashed account and globally (cap 24 bits) |
+| Pre-solved cheap challenges | difficulty is recomputed at verify time; a stale cheap token is `insufficient` and burned |
+| Token shared between workers | bound to cookie id, network prefix and UA; challenge for account A is refused for account B |
+| User enumeration | failures recorded for unknown accounts too; identical difficulty progression and message (`ActionTest`) |
+| Account lock-out DoS | none by default (escalation only); soft lock-out is opt-in and temporary |
+| Privacy | the account name is only ever an HMAC (never stored, logged or put in a token) |
+| Residual | an attacker with a real browser can still pay the work per attempt; the cost is what limits throughput (see docs/ACTIONS.md table) |
+
 ### Item 2 notes
 
 | Topic | Result |
