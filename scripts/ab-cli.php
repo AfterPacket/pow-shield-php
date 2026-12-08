@@ -5,10 +5,13 @@ declare(strict_types=1);
 /**
  * pow-shield operator CLI (never exposed over HTTP - it lives outside __ab/).
  *
+ * @version 3.0.0-dev
+ *
  *   php scripts/ab-cli.php [--env-file FILE] check
  *   php scripts/ab-cli.php [--env-file FILE] revoke <cid|cookie-value>
  *   php scripts/ab-cli.php [--env-file FILE] gc
  *   php scripts/ab-cli.php [--env-file FILE] config
+ *   php scripts/ab-cli.php version
  *
  * --env-file reads the same file the web server includes:
  *   Apache  /etc/apache2/pow.env            (SetEnv NAME "value")
@@ -58,7 +61,12 @@ function mask(string $k, string $v): string
 }
 
 switch ($cmd) {
+    case 'version':
+        echo PowVersion::label(), ' (token format v', PowVersion::TOKEN_FORMAT, ', PHP ', PHP_VERSION, ")\n";
+        exit(0);
+
     case 'check':
+        echo PowVersion::label(), "\n";
         $ok = true;
         $err = PowKeys::readiness();
         printf("secret (AB_POW_SECRET)   : %s\n", $err === null ? 'OK (>= 256 bits)' : 'FAIL - ' . $err);
@@ -114,6 +122,6 @@ switch ($cmd) {
         exit(0);
 
     default:
-        echo "usage: ab-cli.php [--env-file FILE] check|revoke <cid|cookie>|gc|config\n";
+        echo "usage: ab-cli.php [--env-file FILE] check|revoke <cid|cookie>|gc|config|version\n";
         exit($cmd === 'help' ? 0 : 2);
 }

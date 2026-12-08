@@ -4,6 +4,8 @@ declare(strict_types=1);
 /**
  * /__ab/pow.php  -  JS proof-of-work challenge page.
  *
+ * @version 3.0.0-dev
+ *
  * Normally the gate (__ab/gate.php) renders the challenge in-process, so the URL
  * stays clean.  This endpoint exists for the web-server pre-filter
  * (Apache `RewriteRule ... /__ab/pow.php [PT]`, nginx `rewrite ... /__ab/pow.php last`)

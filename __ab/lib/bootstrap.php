@@ -1,13 +1,14 @@
 <?php
 declare(strict_types=1);
 
+/** pow-shield-php library bootstrap - version: see PowVersion::VERSION */
 if (defined('AB_POW_BOOT')) {
     return;
 }
 define('AB_POW_BOOT', 1);
 
 $__ab_lib = __DIR__;
-foreach (['Util', 'Config', 'Keys', 'Crypto', 'Store', 'State', 'Path', 'Net', 'Tls', 'Request', 'Log', 'Bind', 'Risk', 'Revoke', 'Pass', 'Challenge', 'Gate'] as $__ab_f) {
+foreach (['Version', 'Util', 'Config', 'Keys', 'Crypto', 'Store', 'State', 'Path', 'Net', 'Tls', 'Request', 'Log', 'Bind', 'Risk', 'Revoke', 'Pass', 'Challenge', 'Gate'] as $__ab_f) {
     require_once $__ab_lib . '/' . $__ab_f . '.php';
 }
 

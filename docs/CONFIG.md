@@ -49,6 +49,7 @@ Check a deployment with `php scripts/ab-cli.php --env-file <your env file> check
 | `AB_TIER_T1/T2/T3` | `20 50 80` | score thresholds |
 | `AB_CHALLENGE_TTL` | `120` | seconds a challenge token is valid (mobile >= 180, privacy >= 300) |
 | `AB_CHALLENGE_STATUS` | `200` | HTTP status of the interstitial page |
+| `AB_SHOW_VERSION` | `1` | print `PoW Shield v<version>` in the challenge page footer and `<meta name="generator">`; `0` hides it |
 | `AB_BOT_PATHS` | `/.env,/wp-login.php,/xmlrpc.php,/admin,/phpmyadmin,/.git,/server-status` | whole-segment matches that add risk |
 
 ## Identity binding (Item 2)

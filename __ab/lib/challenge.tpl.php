@@ -1,7 +1,7 @@
 <?php
 /** @var string $headline @var string $subtext @var int $bits @var int $ttl @var bool $isMobile @var bool $isPrivacy
  *  @var string $token @var string $target @var bool $debug @var string $nonce @var string $base
- *  @var string $memeSrc @var string $footerGif @var string $css */
+ *  @var string $memeSrc @var string $footerGif @var string $css @var bool $showVersion @var string $versionLabel */
 $h = static function (string $s): string {
     return htmlspecialchars($s, ENT_QUOTES, 'UTF-8');
 };
@@ -17,6 +17,9 @@ $js = static function ($v): string {
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
   <meta name="robots" content="noindex,nofollow,noarchive,nosnippet,noimageindex">
+<?php if ($showVersion): ?>
+  <meta name="generator" content="<?= $h($versionLabel) ?>">
+<?php endif; ?>
   <title>Checking your browser…</title>
   <style nonce="<?= $h($nonce) ?>">
 <?= $css ?>
@@ -63,7 +66,7 @@ $js = static function ($v): string {
         <div class="pow-footer" role="contentinfo">
           <div class="pow-credit">
             <img class="gifmark" src="<?= $h($footerGif) ?>" alt="" aria-hidden="true" loading="lazy">
-            <span class="txt">PoW Shield • Created By&nbsp;<a href="https://github.com/AfterPacket" target="_blank" rel="noopener noreferrer nofollow">AfterPacket</a></span>
+            <span class="txt"><?= $h($showVersion ? $versionLabel : 'PoW Shield') ?> • Created By&nbsp;<a href="https://github.com/AfterPacket" target="_blank" rel="noopener noreferrer nofollow">AfterPacket</a></span>
           </div>
         </div>
 

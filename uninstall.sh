@@ -2,6 +2,7 @@
 #
 # pow-shield-php Uninstallation Script
 # https://github.com/AfterPacket/pow-shield-php
+# Version: 3.0.0-dev
 #
 # This script removes pow-shield-php configuration and files
 #
@@ -52,6 +53,7 @@ show_banner() {
 ║           https://github.com/AfterPacket/pow-shield-php   ║
 ╚═══════════════════════════════════════════════════════════╝
 EOF
+    echo "                        Version: $(tr -d '[:space:]' < "$(dirname "${BASH_SOURCE[0]}")/VERSION" 2>/dev/null || echo unknown)"
 }
 
 usage() {

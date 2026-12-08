@@ -4,6 +4,8 @@ declare(strict_types=1);
 /**
  * /__ab/gate.php  -  authoritative pow-shield gate.
  *
+ * @version 3.0.0-dev
+ *
  * Load it for every PHP request with auto_prepend_file, e.g.
  *
  *   php-fpm pool :  php_admin_value[auto_prepend_file] = /var/www/site/__ab/gate.php

@@ -1,5 +1,6 @@
 # pow-shield-php
 
+[![Version](https://img.shields.io/badge/version-3.0.0--dev-orange.svg)](CHANGELOG.md)
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPLv3-green.svg)](https://opensource.org/licenses/GPL-3.0)
 [![PHP 8+](https://img.shields.io/badge/php-8+-blue.svg)](https://www.php.net/)
 [![Apache 2.4+](https://img.shields.io/badge/apache-2.4+-red.svg)](https://httpd.apache.org/)
@@ -7,6 +8,8 @@
 A lightweight **Proof-of-Work (PoW)** gateway for PHP sites that reduces abusive traffic **without CAPTCHAs, third-party services or tracking**.  
 It issues a signed cookie (`abp`) after a browser completes a **SHA-256** work check, then allows normal access.
 Works with **Apache or nginx** (the security logic is PHP: `__ab/gate.php`, loaded with `auto_prepend_file`).
+
+**Version:** 3.0.0-dev (see `VERSION` and `CHANGELOG.md`; token format `v3`).
 
 > **v3 hardening (branch `dev`):** authoritative server-side cookie verification, single-use challenge tokens, IP-prefix binding,
 > per-cookie rate limits and revocation, optional TLS-fingerprint binding (JA4/JA3), HKDF sub-keys with `typ` tags, bounded atomic state.  See `docs/ARCHITECTURE.md`,

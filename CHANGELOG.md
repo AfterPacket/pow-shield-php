@@ -3,7 +3,15 @@
 All notable changes to pow-shield-php.  Format: [Keep a Changelog](https://keepachangelog.com/).  No version is tagged or released from the
 `dev` branch; entries are grouped by work item until a maintainer cuts a release.
 
-## [Unreleased] - 3.0.0 (branch `dev`)
+## [3.0.0-dev] - Unreleased (branch `dev`)
+
+### Versioning
+
+- Product version **3.0.0-dev** (semantic versioning; `-dev` = unreleased development build) lives in `VERSION` and `PowVersion::VERSION`
+  (`__ab/lib/Version.php`, constant `POW_SHIELD_VERSION`).  It is printed on the challenge page (footer + `<meta name="generator">`, hide with
+  `AB_SHOW_VERSION=0`), in `install.sh` / `uninstall.sh` banners, `php scripts/ab-cli.php version|check`, the README badge and every entry-point
+  header.  `php scripts/set-version.php X.Y.Z` updates all locations, `--check` (also a unit test) fails on drift.  The token format has its own
+  version (`v3`); the two are independent.  No git tag or release is created by the project tooling.
 
 ### Item 2 - Bind the pass to client identity
 

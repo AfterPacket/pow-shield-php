@@ -166,6 +166,8 @@ final class PowChallenge
             'memeSrc' => PowConfig::get('AB_MEME_SRC', '/assets/img/clank.jpg'),
             'footerGif' => PowConfig::get('AB_FOOTER_GIF', '/assets/img/ahah.gif'),
             'css' => (string)@file_get_contents(__DIR__ . '/challenge.css.txt'),
+            'showVersion' => PowVersion::visible(),
+            'versionLabel' => PowVersion::label(),
         ];
         if ($r->method === 'HEAD') {
             return;
