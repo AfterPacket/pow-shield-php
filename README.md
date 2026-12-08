@@ -462,6 +462,8 @@ All traffic stays on 127.0.0.1 (the harness refuses any other target).  See [`te
 [`docs/SECURITY-FINDINGS.md`](docs/SECURITY-FINDINGS.md) · [`docs/apache.md`](docs/apache.md) · [`docs/nginx.md`](docs/nginx.md) · [`docs/checklist.md`](docs/checklist.md) ·
 [`docs/cloudflare-notes.md`](docs/cloudflare-notes.md) · [`docs/post-quantum-tls.md`](docs/post-quantum-tls.md) · [`CHANGELOG.md`](CHANGELOG.md)
 
+**WordPress:** the plugin [pow-shield-wp](https://github.com/AfterPacket/pow-shield-wp) (2.0.0-dev) vendors this library (`includes/lib`) and gates a WordPress site at the PHP level on Apache or nginx; it has its own README, tests (a real WordPress per scenario) and findings.
+
 ---
 
 ## 🧩 Contributing

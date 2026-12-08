@@ -98,7 +98,7 @@ Atomic primitives: `add()` (set-if-absent, used for single-use `jti`) and `incr(
 | `PowApcuStore` (recommended) | `apcu_add`, `apcu_inc` | `apc.shm_size` + TTL |
 | `PowFileStore` (fallback) | `flock` read-modify-write on N shard files | N shards x M entries, expired entries purged on touch and by `gc()`; keys hashed on disk; directory must be owned by the PHP user and not group/world writable |
 | `PowMemoryStore` | tests | - |
-| WordPress | `wp_cache_add` / `add_option` UNIQUE (in pow-shield-wp) | - |
+| WordPress (pow-shield-wp `Pow_Shield_Store`) | persistent object cache (`wp_cache_add` / `wp_cache_incr`), APCu, or the `{prefix}pow_shield_state` table (`INSERT IGNORE`, `LAST_INSERT_ID` counters) | TTL + GC (daily cron) + hard row cap |
 
 All keys are `ns:HMAC(sub-key "nonce", ns|id)`: raw IPs/ids never reach the store.  Revocations and consumed ids are
 read under the current *and* previous secret so a rotation does not resurrect them.
