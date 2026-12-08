@@ -11,6 +11,13 @@ if ($path === '/login') {
     require __DIR__ . '/examples/login.php';          // the shipped non-WordPress example (copied by the harness)
     return;
 }
+if ($path === '/prestatus') {
+    // a host application (WordPress) that has ALREADY sent an explicit status line before the library answers
+    header('HTTP/1.1 404 Not Found', true, 404);
+    PowUtil::status((int)($_GET['to'] ?? 200));
+    echo 'PRESTATUS-OK';
+    return;
+}
 if ($path === '/missing-page') {
     http_response_code(404);
     echo 'NOT FOUND PAGE';

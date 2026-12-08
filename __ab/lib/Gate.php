@@ -276,27 +276,27 @@ final class PowGate
                 if (PowConfig::bool('AB_FAIL_OPEN', false)) {
                     return;             // explicit operator opt-in: never lock the site out on misconfiguration
                 }
-                http_response_code(503);
+                PowUtil::status(503);
                 header('Content-Type: text/plain; charset=utf-8');
                 header('Cache-Control: no-store');
                 header('Retry-After: 60');
                 echo 'Service temporarily unavailable.';
                 exit;
             case 'throttle':
-                http_response_code(429);
+                PowUtil::status(429);
                 header('Content-Type: text/plain; charset=utf-8');
                 header('Cache-Control: no-store');
                 header('Retry-After: ' . max(1, $v->retryAfter));
                 echo 'Too many requests.';
                 exit;
             case 'decoy':
-                http_response_code(PowConfig::int('AB_HONEYPOT_STATUS', 404, 200, 599));
+                PowUtil::status(PowConfig::int('AB_HONEYPOT_STATUS', 404, 200, 599));
                 header('Content-Type: text/plain; charset=utf-8');
                 header('Cache-Control: no-store');
                 echo 'Not Found.';
                 exit;
             case 'block':
-                http_response_code(403);
+                PowUtil::status(403);
                 header('Content-Type: text/plain; charset=utf-8');
                 header('Cache-Control: no-store');
                 echo 'Forbidden.';
@@ -308,7 +308,7 @@ final class PowGate
                     exit;
                 }
                 // fetch()/XHR/curl/scanners: no HTML page, just a machine readable refusal
-                http_response_code(403);
+                PowUtil::status(403);
                 header('Content-Type: application/json; charset=utf-8');
                 header('Cache-Control: no-store');
                 header('X-AB-Challenge: required');
@@ -330,7 +330,7 @@ function pow_gate_run(): void
         error_log('pow-shield gate error: ' . get_class($e) . ': ' . $e->getMessage());
         if (!PowConfig::bool('AB_FAIL_OPEN', false)) {
             if (!headers_sent()) {
-                http_response_code(503);
+                PowUtil::status(503);
                 header('Content-Type: text/plain; charset=utf-8');
             }
             echo 'Service temporarily unavailable.';

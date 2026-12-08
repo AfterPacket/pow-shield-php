@@ -167,7 +167,7 @@ final class PowChallenge
 
         $status = PowConfig::int('AB_CHALLENGE_STATUS', 200, 200, 599);
         if (!headers_sent()) {
-            http_response_code($status);
+            PowUtil::status($status);
             header('Content-Type: text/html; charset=utf-8');
             header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
             header('Pragma: no-cache');

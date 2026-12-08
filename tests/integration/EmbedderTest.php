@@ -41,3 +41,15 @@ T::test('AB_VERIFY_URL / AB_SOLVER_URL change where the page posts its solution 
         T::contains('const VERIFY_URL = "/pow-verify-alias.php";', $r['body']);
     });
 });
+
+T::test('PowUtil::status overrides an explicit status LINE set earlier (WordPress status_header() on 404 pages)', function () {
+    t_srv([], function (Server $s) {
+        $c = new Client($s->port);
+        $c->passGate('/');
+        foreach ([200, 403, 429, 503] as $code) {
+            $r = $c->get('/prestatus?to=' . $code);
+            T::eq($code, $r['status'], "PowUtil::status($code) after header('HTTP/1.1 404 ...', true, 404)");
+            T::eq('PRESTATUS-OK', $r['body']);
+        }
+    });
+});

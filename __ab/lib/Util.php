@@ -54,6 +54,26 @@ final class PowUtil
         return is_array($v) ? $v : null;
     }
 
+    /**
+     * Set the HTTP status reliably, even when the host application already sent an explicit status LINE with
+     * header('HTTP/1.1 404 Not Found', true, 404) - WordPress's status_header() does - which takes precedence over a later
+     * http_response_code() and would otherwise turn a 403 / 200 answer into a 404.
+     */
+    public static function status(int $code): void
+    {
+        http_response_code($code);
+        if (headers_sent()) {
+            return;
+        }
+        static $reason = [200 => 'OK', 400 => 'Bad Request', 403 => 'Forbidden', 404 => 'Not Found', 405 => 'Method Not Allowed',
+            429 => 'Too Many Requests', 500 => 'Internal Server Error', 503 => 'Service Unavailable'];
+        $proto = (string)($_SERVER['SERVER_PROTOCOL'] ?? 'HTTP/1.1');
+        if (!preg_match('#^HTTP/\d(\.\d)?$#D', $proto)) {
+            $proto = 'HTTP/1.1';
+        }
+        header($proto . ' ' . $code . ' ' . ($reason[$code] ?? 'Status'), true, $code);
+    }
+
     /** Constant-time compare that tolerates differing lengths. */
     public static function eq(string $a, string $b): bool
     {

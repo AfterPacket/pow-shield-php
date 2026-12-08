@@ -11,6 +11,11 @@ All notable changes to pow-shield-php.  Format: [Keep a Changelog](https://keepa
 - `PowConfig::resolver()`, `PowVersion::setProduct()`, `AB_VERIFY_URL`, `AB_SOLVER_URL`, `AB_CSP_ORIGINS`, `AB_COOKIE_DOMAIN`, `AB_BEACON_URL`; `action.js` accepts `data-endpoint`, `data-solver` and
   `window.PowActionForms` (forms that cannot carry `data-*` attributes).  The challenge page also sends `CDN-Cache-Control`, `Cloudflare-CDN-Cache-Control`, `Surrogate-Control` and `Vary: Cookie`.
 
+### Fixed (found while embedding in WordPress)
+
+- `PowUtil::status()`: when the host application has already sent an explicit status LINE (`header('HTTP/1.1 404 Not Found', true, 404)` - WordPress's `status_header()`
+  on 404 pages), a later `http_response_code(200|403|429)` is ignored by PHP and the gate's answer went out as 404.  The gate and the challenge page now override the status line too.
+
 ### Item 4 - Behavioural detection and revocation
 
 #### Added
