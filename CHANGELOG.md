@@ -5,6 +5,17 @@ All notable changes to pow-shield-php.  Format: [Keep a Changelog](https://keepa
 
 ## [3.0.0-dev] - Unreleased (branch `dev`)
 
+### Apache / nginx parity (docs + installer)
+
+- README rewritten: every server-specific step now has an Apache **and** an nginx variant (requirements table, quick install, manual install, secret, web-server
+  config, rate limits, DDoS hardening, Cloudflare, troubleshooting).  New pages `docs/apache.md` (mirror of `docs/nginx.md`), `apache/README.md`, `nginx/README.md`;
+  `docs/checklist.md` rewritten for both servers and v3 (the old file was a duplicated paste); `docs/modsecurity-global-notes.md` split out; `INSTALL.md` covers nginx
+  (SSL, rate limits, verification, logs, troubleshooting, updating, uninstall).
+- `install.sh`: persistent state directory `/var/lib/ab_pow` (0700) wired into Apache (`SetEnv`) and nginx (`fastcgi_param`); `NGINX_ETC` / `APACHE_ETC` overridable;
+  `main` only runs when executed (sourceable for tests).  `uninstall.sh --server nginx` and state-dir backup.
+- `nginx/cloudflare-peers.conf.example`, optional nginx connection-hardening block.
+- Tests: `InstallerTest` renders the nginx site/snippet and the Apache vhost from `install.sh` into a scratch directory and checks the output (F12/F13 regressions included).
+
 ### Versioning
 
 - Product version **3.0.0-dev** (semantic versioning; `-dev` = unreleased development build) lives in `VERSION` and `PowVersion::VERSION`

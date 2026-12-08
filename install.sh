@@ -28,6 +28,9 @@ USE_LETSENCRYPT="no"
 LETSENCRYPT_EMAIL=""
 USE_DEFAULT_VHOST="no"
 SERVER_KIND="auto"          # apache | nginx | auto
+APACHE_ETC="${APACHE_ETC:-/etc/apache2}"   # overridable so the generators can be tested in a scratch dir
+NGINX_ETC="${NGINX_ETC:-/etc/nginx}"
+STATE_DIR="${AB_STATE_DIR:-/var/lib/ab_pow}"
 INTERACTIVE=1
 
 # Script directory
@@ -91,6 +94,9 @@ EXAMPLES:
 
     # Non-interactive with Let's Encrypt
     sudo ./install.sh -d example.com -w /var/www/html -l admin@example.com -e
+
+    # nginx + php-fpm instead of Apache
+    sudo ./install.sh --server nginx -d example.com -w /var/www/html -l admin@example.com -e
 
     # Non-interactive without SSL (will be configured for HTTP redirect only)
     sudo ./install.sh -d example.com -w /var/www/html -n
@@ -445,7 +451,7 @@ install_certbot() {
 
 obtain_letsencrypt_cert_nginx() {
     log_info "Obtaining Let's Encrypt certificate for $DOMAIN (nginx, webroot)..."
-    local temp_conf="/etc/nginx/conf.d/$DOMAIN-acme-temp.conf"
+    local temp_conf="$NGINX_ETC/conf.d/$DOMAIN-acme-temp.conf"
     mkdir -p "$WEBROOT/.well-known/acme-challenge"
     cat > "$temp_conf" << EOF
 server {
@@ -568,6 +574,22 @@ install_pow_secret() {
     else
         log_success "PoW secret configured at /etc/apache2/pow.env"
     fi
+}
+
+# Persistent state / decision-log directory (APCu is used when available; this is the file-store fallback and the log).
+prepare_state_dir() {
+    log_info "Preparing state directory $STATE_DIR..."
+    install -d -m 0700 "$STATE_DIR" 2>/dev/null || mkdir -p "$STATE_DIR"
+    chown www-data:www-data "$STATE_DIR" 2>/dev/null || true
+    chmod 700 "$STATE_DIR" 2>/dev/null || true
+    if [[ "$SERVER_KIND" != "nginx" ]]; then
+        # Apache: SetEnv in the secret include (rotate-pow-secret.sh keeps user-added lines)
+        local env_file="$APACHE_ETC/pow.env"
+        if [[ -f "$env_file" ]] && ! grep -q "AB_STATE_DIR" "$env_file"; then
+            printf 'SetEnv AB_STATE_DIR "%s"\n' "$STATE_DIR" >> "$env_file"
+        fi
+    fi
+    log_success "State directory ready"
 }
 
 deploy_pow_endpoints() {
@@ -770,7 +792,7 @@ EOF
 }
 
 configure_domain_vhost() {
-    local vhost_dir="/etc/apache2/sites-available"
+    local vhost_dir="$APACHE_ETC/sites-available"
     local vhost_ssl="$vhost_dir/$DOMAIN.conf"
     local vhost_redirect="$vhost_dir/$DOMAIN-redirect.conf"
     
@@ -1004,8 +1026,8 @@ EOF
 
 configure_nginx_site() {
     log_info "Configuring nginx..."
-    local conf_d="/etc/nginx/conf.d"
-    local snip_d="/etc/nginx/snippets"
+    local conf_d="$NGINX_ETC/conf.d"
+    local snip_d="$NGINX_ETC/snippets"
     mkdir -p "$conf_d" "$snip_d"
 
     local sock
@@ -1020,7 +1042,10 @@ configure_nginx_site() {
     backup_if_exists "$snip_d/ab_pow_php.conf"
     sed -e "s#/var/www/example.com/public#$WEBROOT#g" \
         -e "s#unix:/run/php/php-fpm-example.sock#unix:$sock#g" \
+        -e "s#include /etc/nginx/ab_pow_secret.conf;#include $NGINX_ETC/ab_pow_secret.conf;#" \
         "$SCRIPT_DIR/nginx/snippets/ab_pow_php.conf.example" > "$snip_d/ab_pow_php.conf"
+    # persistent, non-/tmp state + decision log (php-fpm's PrivateTmp / tmp cleaners would otherwise reset it)
+    printf '\n# state store + decision log (created by install.sh, owned by the PHP user, mode 0700)\nfastcgi_param AB_STATE_DIR "%s";\n' "$STATE_DIR" >> "$snip_d/ab_pow_php.conf"
     if [[ -z "$SSL_CERT" ]] || [[ -z "$SSL_KEY" ]]; then
         printf '\n# no TLS configured: a Secure cookie would never come back over plain HTTP\nfastcgi_param AB_COOKIE_SECURE "0";\n' >> "$snip_d/ab_pow_php.conf"
     fi
@@ -1034,9 +1059,9 @@ configure_nginx_site() {
         NGINX_SERVER_NAMES="_"
         site_name="default"
     fi
-    NGINX_SITE_FILE="/etc/nginx/conf.d/${site_name}.conf"
-    if [[ -d /etc/nginx/sites-available ]]; then
-        NGINX_SITE_FILE="/etc/nginx/sites-available/${site_name}.conf"
+    NGINX_SITE_FILE="$NGINX_ETC/conf.d/${site_name}.conf"
+    if [[ -d "$NGINX_ETC/sites-available" ]]; then
+        NGINX_SITE_FILE="$NGINX_ETC/sites-available/${site_name}.conf"
     fi
     backup_if_exists "$NGINX_SITE_FILE"
 
@@ -1056,9 +1081,9 @@ configure_nginx_site() {
 }
 
 enable_nginx_site() {
-    if [[ "$NGINX_SITE_FILE" == /etc/nginx/sites-available/* ]]; then
+    if [[ "$NGINX_SITE_FILE" == "$NGINX_ETC"/sites-available/* ]]; then
         if [[ "$ENABLE_SITE" == "yes" ]] || [[ "$USE_DEFAULT_VHOST" == "yes" ]]; then
-            ln -sf "$NGINX_SITE_FILE" "/etc/nginx/sites-enabled/$(basename "$NGINX_SITE_FILE")"
+            ln -sf "$NGINX_SITE_FILE" "$NGINX_ETC/sites-enabled/$(basename "$NGINX_SITE_FILE")"
             log_success "Site enabled"
         else
             log_info "Site not enabled (ln -s $NGINX_SITE_FILE /etc/nginx/sites-enabled/ when ready)"
@@ -1271,6 +1296,7 @@ main() {
     install_certbot
     obtain_letsencrypt_cert
     install_pow_secret
+    prepare_state_dir
     deploy_pow_endpoints
     deploy_assets
 
@@ -1304,5 +1330,7 @@ main() {
     show_completion
 }
 
-# Run main
-main "$@"
+# Run main (not when the file is sourced, e.g. by tests/unit/InstallerTest.php)
+if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
+    main "$@"
+fi

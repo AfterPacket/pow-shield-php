@@ -1,5 +1,7 @@
 # Running pow-shield-php with nginx
 
+> pow-shield-php v3.0.0-dev.  The Apache counterpart of this page is [apache.md](apache.md).
+
 The gate is plain PHP (`__ab/gate.php`), so it behaves identically under Apache and nginx; only the web-server glue differs.
 
 | Piece | Apache | nginx |
@@ -15,6 +17,39 @@ The gate is plain PHP (`__ab/gate.php`), so it behaves identically under Apache 
 Files: `nginx/conf.d/ab_pow.conf.example` (http context), `nginx/conf.d/cloudflare-realip.conf.example`, `nginx/snippets/ab_pow_php.conf.example`,
 `nginx/ab_pow_secret.conf.example`, `nginx/sites-available/example.com.conf.example`.  `install.sh --server nginx` does the copy/substitution for you.
 
+## Step by step
+
+```bash
+# 1. files + packages
+sudo apt install -y nginx php-fpm
+sudo cp -r __ab /var/www/example.com/public/ && sudo cp -r assets /var/www/example.com/public/
+# 2. secret (512-bit, root 0600) and a persistent state directory
+sudo install -m 0600 nginx/ab_pow_secret.conf.example /etc/nginx/ab_pow_secret.conf
+sudo install -m 0755 scripts/rotate-pow-secret.sh.example /usr/local/sbin/rotate-pow-secret.sh
+sudo POW_TARGET=nginx /usr/local/sbin/rotate-pow-secret.sh            # fills the secret, runs nginx -t, reloads
+sudo install -d -m 0700 -o www-data -g www-data /var/lib/ab_pow       # AB_STATE_DIR (set in the snippet)
+# 3. the three config files (edit names, paths, php-fpm socket, certificates), enable, reload
+sudo cp nginx/conf.d/ab_pow.conf.example               /etc/nginx/conf.d/ab_pow.conf
+sudo cp nginx/cloudflare-peers.conf.example            /etc/nginx/cloudflare-peers.conf     # geo list for TLS-fingerprint headers (update-cloudflare-ips.sh keeps it current)
+sudo cp nginx/snippets/ab_pow_php.conf.example         /etc/nginx/snippets/ab_pow_php.conf
+sudo cp nginx/sites-available/example.com.conf.example /etc/nginx/sites-available/example.com.conf
+sudo ln -s ../sites-available/example.com.conf /etc/nginx/sites-enabled/ && sudo nginx -t && sudo systemctl reload nginx
+# 4. behind Cloudflare: real client IP from Cloudflare ranges only
+sudo cp nginx/conf.d/cloudflare-realip.conf.example /etc/nginx/conf.d/cloudflare-realip.conf && sudo nginx -t && sudo systemctl reload nginx
+```
+
+`install.sh --server nginx` does steps 1-3 for you (including the php-fpm socket detection and an HTTP-only site when no certificate is supplied).  Add `fastcgi_param AB_STATE_DIR "/var/lib/ab_pow";`
+to `snippets/ab_pow_php.conf` if you did it by hand (the installer does it).
+
+### The files, in one paragraph each
+
+* `conf.d/ab_pow.conf` (**http {}** context): `map $http_cookie $ab_has_pass` (cookie *shape*), `map "$request_method:$ab_has_pass" $ab_need_challenge`, three `limit_req_zone`s, and the TLS-fingerprint `geo`/`map`
+  pair that only forwards `cf-ja4`/`cf-ja3-hash` as `AB_TLS_JA4`/`AB_TLS_JA3` when `$realip_remote_addr` is a Cloudflare address.
+* `snippets/ab_pow_php.conf`: included by every PHP location: `fastcgi_pass`, `PHP_VALUE auto_prepend_file`, the secret include, the TLS-fingerprint params and blanking of the raw headers, optional `AB_*` settings.
+* `sites-available/example.com.conf`: port-80 redirect (ACME allowed), the TLS server block: `/__ab/lib` + `/__ab/ext` hidden, one `location =` per endpoint with its `limit_req`, solver/action scripts served static with a nested rule that
+  keeps `gate.php`/`pow_tier.php` from being served as source, existing static files only, PHP with `try_files $uri =404`, the front controller with the pre-filter `if`, and `/status/`.
+* `ab_pow_secret.conf`: `fastcgi_param AB_POW_SECRET "…";` (+ `_PREV`), written by `rotate-pow-secret.sh.example`.
+
 ## Things that are different on nginx
 
 * ModSecurity's persistent `ip.` collections (used by the Apache rate-limit rules) are not available in ModSecurity v3 for nginx; use `limit_req`.
@@ -27,6 +62,14 @@ Files: `nginx/conf.d/ab_pow.conf.example` (http context), `nginx/conf.d/cloudfla
 * nginx does not pass client headers that you set to an empty value with `fastcgi_param HTTP_FOO ""`: this is how inbound `CF-JA4`-style headers are
   stripped unless the TCP peer is Cloudflare (see docs/CONFIG.md, TLS fingerprint binding).
 
+## Hardening that pairs well with the gate (optional, http {} context)
+
+```nginx
+client_header_timeout 10s;  client_body_timeout 10s;  send_timeout 10s;  keepalive_timeout 15s;
+reset_timedout_connection on;
+limit_conn_zone $binary_remote_addr zone=ab_conn:10m;      # then, in the server block:  limit_conn ab_conn 30;
+```
+
 ## Verify
 
 ```bash
@@ -35,4 +78,8 @@ curl -si https://example.com/ -H 'Accept: text/html' | head -20          # 200 +
 curl -si https://example.com/ | head -5                                   # 403 {"ok":false,"error":"pow-required"}
 curl -si -X POST https://example.com/anything -d x=1 | head -5            # 403 too: POST is gated
 sudo -u www-data php scripts/ab-cli.php --env-file /etc/nginx/ab_pow_secret.conf check
+for i in $(seq 1 80); do curl -sk https://example.com/__ab/pow.php -o /dev/null -w "%{http_code}\n"; done | sort | uniq -c   # 200s then 429s (limit_req)
 ```
+
+The shipped examples are exercised by the test suite against a real nginx + php-cgi (`tests/integration/NginxTest.php`; `AB_TEST_NGINX=/usr/sbin/nginx php tests/run.php --filter=nginx`):
+`nginx -t`, the pre-filter, a forged cookie of valid shape being rejected by the gate, hidden library files, 404 for missing static files, `limit_req` answering 429, and trusted/untrusted fingerprint forwarding.

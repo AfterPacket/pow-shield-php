@@ -559,6 +559,15 @@ show_completion() {
     echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 }
 
+remove_state_dir() {
+    local d="${AB_STATE_DIR:-/var/lib/ab_pow}"
+    if [[ -d "$d" ]]; then
+        local backup="$d.removed.$(date +%Y%m%d_%H%M%S)"
+        mv "$d" "$backup"
+        log_success "Moved state + decision logs: $d -> $backup (delete when no longer needed)"
+    fi
+}
+
 # ---------------------------------------------------------------------------------------------
 # nginx
 # ---------------------------------------------------------------------------------------------
@@ -611,6 +620,7 @@ uninstall_nginx() {
     remove_nginx_config
     remove_user_ini
     remove_pow_endpoints
+    remove_state_dir
     remove_systemd_rotation
     if nginx -t 2>&1; then
         systemctl reload nginx && log_success "nginx reloaded"
@@ -639,6 +649,7 @@ main() {
     disable_and_remove_vhosts
     if declare -f remove_user_ini > /dev/null; then remove_user_ini; fi
     remove_pow_endpoints
+    remove_state_dir
     remove_secret
     remove_systemd_rotation
     remove_modsecurity_rules

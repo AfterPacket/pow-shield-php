@@ -27,6 +27,24 @@ final class Tools
         return [(int)$j['counter'], (float)$j['ms'], 'node'];
     }
 
+    /** A real bash (on Windows: Git Bash, never the WSL launcher). */
+    public static function bash(): ?string
+    {
+        foreach (['C:\\Program Files\\Git\\bin\\bash.exe', 'C:\\Program Files\\Git\\usr\\bin\\bash.exe', '/bin/bash', '/usr/bin/bash'] as $c) {
+            if (is_file($c)) {
+                return $c;
+            }
+        }
+        $out = [];
+        @exec((DIRECTORY_SEPARATOR === '\\' ? 'where bash 2>NUL' : 'command -v bash 2>/dev/null'), $out);
+        foreach ($out as $o) {
+            if (stripos($o, 'system32') === false) {
+                return $o;
+            }
+        }
+        return null;
+    }
+
     public static function nodeRate(): ?int
     {
         $node = self::node();

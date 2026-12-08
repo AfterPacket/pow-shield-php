@@ -32,5 +32,7 @@ of a simulated visitor are sent in `CF-Connecting-IP` / `CF-JA4` headers, which 
 | (j) solve time per tier | `TierTimingTest` (table printed at the end of the run) |
 | nginx glue (pre-filter, hidden lib, limit_req) | `NginxTest` (needs nginx + php-cgi) |
 
+Installer: `InstallerTest` sources `install.sh` and renders the nginx and Apache configuration into a scratch directory (no root, no package manager).
+
 Unit tests: exclusion parser (`PathTest`), `PowStore` atomicity incl. 8 parallel processes (`StoreTest`), tokens/crypto (`CryptoTest`),
 network binding (`NetTest`), risk/tiers/XSS (`RiskTest`), log privacy and the loopback guard (`LogAndGuardTest`), JS solver vs reference SHA-256 (`JsSolverTest`).

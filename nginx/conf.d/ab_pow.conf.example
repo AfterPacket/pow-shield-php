@@ -27,6 +27,11 @@ limit_req_zone $binary_remote_addr zone=ab_pow:10m        rate=60r/m;
 limit_req_zone $binary_remote_addr zone=ab_pow_verify:10m rate=15r/m;
 limit_req_zone $binary_remote_addr zone=ab_pow_misc:10m   rate=120r/m;
 
+# ---- 2b. optional connection-level hardening (uncomment; pairs with the rate limits above) ---------------
+# client_header_timeout 10s;  client_body_timeout 10s;  send_timeout 10s;  keepalive_timeout 15s;
+# reset_timedout_connection on;
+# limit_conn_zone $binary_remote_addr zone=ab_conn:10m;     # and in the server block:  limit_conn ab_conn 30;
+
 # ---- 3. TLS client fingerprints (optional, for AB_TLS_BIND) ------------------------------------------
 # Cloudflare's managed transform "Add bot protection headers" adds the request headers `cf-ja4` and
 # `cf-ja3-hash`.  They are only believable when the TCP peer really IS Cloudflare, so nginx forwards them

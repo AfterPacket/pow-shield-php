@@ -23,10 +23,14 @@ chmod +x install.sh uninstall.sh
 ### 3. Run Installer
 
 ```bash
-sudo ./install.sh
+sudo ./install.sh                  # asks which web server to configure when both are installed
+sudo ./install.sh --server nginx   # or: --server apache
 ```
 
 Follow the interactive prompts and you're done! 🎉
+
+> **Apache or nginx?** Both are first-class.  The security logic is the PHP gate (`__ab/gate.php`); the installer wires it into the web server you
+> pick: Apache vhost + `mod_php`/`.user.ini` + ModSecurity limits, or nginx server block + `fastcgi_param PHP_VALUE` + `limit_req` zones.
 
 ---
 
@@ -115,6 +119,23 @@ sudo ./install.sh \
   -n
 ```
 
+### Method 5: nginx + php-fpm
+
+```bash
+# interactive
+sudo ./install.sh --server nginx
+
+# non-interactive with Let's Encrypt (webroot challenge through a temporary server block)
+sudo ./install.sh --server nginx -d example.com -w /var/www/example.com/public -l admin@example.com -e -n
+```
+
+What the nginx installer does:
+1. installs `nginx` + `php-fpm` if missing, generates the secret into `/etc/nginx/ab_pow_secret.conf` (root, 0600)
+2. deploys `__ab/` (+ `.user.ini`), copies `nginx/conf.d/ab_pow.conf.example` -> `/etc/nginx/conf.d/ab_pow.conf` (cookie pre-filter map + `limit_req` zones),
+   renders `nginx/snippets/ab_pow_php.conf.example` -> `/etc/nginx/snippets/ab_pow_php.conf` (php-fpm socket auto-detected, gate via `PHP_VALUE auto_prepend_file`)
+3. renders the server block from `nginx/sites-available/example.com.conf.example` (HTTP-only fallback when no certificate is given), runs `nginx -t`, enables the site and reloads nginx
+4. installs the daily secret-rotation timer (works for both servers)
+
 ---
 
 ## 🔧 Command-Line Options
@@ -151,8 +172,8 @@ Requirements:
 
 The installer will:
 1. Install certbot
-2. Obtain certificates for `example.com` and `www.example.com`
-3. Configure Apache automatically
+2. Obtain certificates for `example.com` and `www.example.com` (Apache: `certbot --apache`; nginx: `certbot certonly --webroot` through a temporary server block)
+3. Configure Apache / nginx automatically
 4. Set up auto-renewal
 
 **Certificate Renewal:**
@@ -188,17 +209,33 @@ Install without SSL and add it later:
 sudo ./install.sh -d example.com -n
 ```
 
-Then edit `/etc/apache2/sites-available/example.com.conf` and add:
+Then add the certificate to the generated site:
+
+Apache - `/etc/apache2/sites-available/example.com.conf`:
 ```apache
 SSLCertificateFile /path/to/cert.pem
 SSLCertificateKeyFile /path/to/key.pem
 ```
 
+nginx - `/etc/nginx/sites-available/example.com.conf` (the installer writes an HTTP-only site when no certificate is given; start from
+`nginx/sites-available/example.com.conf.example` to add the TLS server block):
+```nginx
+ssl_certificate     /path/to/fullchain.pem;
+ssl_certificate_key /path/to/privkey.pem;
+```
+(and remove `AB_COOKIE_SECURE "0"` from `/etc/nginx/snippets/ab_pow_php.conf` once HTTPS is on - the pass cookie is `Secure`).
+
 ---
 
-## 🛡️ ModSecurity Configuration
+## 🛡️ Rate limits: ModSecurity (Apache) or limit_req (nginx)
 
-### Automatic Installation
+**nginx:** nothing to install - `nginx/conf.d/ab_pow.conf.example` defines three `limit_req_zone`s (`pow.php` 60/min, `pow-verify.php` 15/min, `action.php`/`beacon.php`
+120/min per client address) and the server block applies them to the `/__ab/*.php` locations (HTTP 429).  Tune the `rate=`/`burst=` values there.
+ModSecurity v3 for nginx has no persistent per-IP collections, so `limit_req` is the supported mechanism.
+
+**Apache:** ModSecurity as described below.
+
+### Automatic Installation (Apache)
 
 By default, the installer sets up ModSecurity with PoW-specific rate limits.
 
@@ -272,9 +309,13 @@ sudo systemctl disable rotate-pow-secret.timer
 
 ### 1. Verify Installation
 
-**Check Apache status:**
+**Check the web server:**
 ```bash
-sudo systemctl status apache2
+sudo systemctl status apache2        # Apache
+sudo systemctl status nginx php*-fpm # nginx + php-fpm
+sudo nginx -t                        # nginx syntax   (Apache: sudo apachectl configtest)
+sudo -u www-data php scripts/ab-cli.php --env-file /etc/apache2/pow.env check          # Apache secret/store check
+sudo -u www-data php scripts/ab-cli.php --env-file /etc/nginx/ab_pow_secret.conf check # nginx
 ```
 
 **Test PoW endpoint:**
@@ -282,14 +323,17 @@ sudo systemctl status apache2
 curl -I https://example.com/__ab/pow.php
 ```
 
-Should return `200 OK`.
+Should return `200 OK` (the challenge page).
 
-**Test protection:**
+**Test protection (same on Apache and nginx):**
 ```bash
-curl -I https://example.com/
+curl -si https://example.com/ -H 'Accept: text/html' | head -5     # 200 + challenge page (URL unchanged)
+curl -si https://example.com/ | head -5                              # curl: 403 {"ok":false,"error":"pow-required"}
+curl -si -X POST https://example.com/anything -d x=1 | head -5      # 403 as well - the PHP gate covers POST
 ```
 
-Should redirect to `/__ab/pow.php`.
+If the POST is **not** answered with 403 the gate is not loaded: check `auto_prepend_file` (Apache `php_value` / `.user.ini` / pool setting, nginx `fastcgi_param PHP_VALUE`).
+Start with `AB_GATE_MODE=monitor` if you want to observe before enforcing (docs/MIGRATION.md).
 
 ### 2. Check Logs
 
@@ -297,11 +341,19 @@ Should redirect to `/__ab/pow.php`.
 ```bash
 sudo tail -f /var/log/apache2/example.com-error.log
 sudo tail -f /var/log/apache2/example.com-access.log
+sudo tail -f /var/log/apache2/modsec_audit.log        # ModSecurity
 ```
 
-**ModSecurity logs:**
+**nginx logs:**
 ```bash
-sudo tail -f /var/log/apache2/modsec_audit.log
+sudo tail -f /var/log/nginx/error.log
+sudo tail -f /var/log/nginx/access.log
+sudo journalctl -u 'php*-fpm' -f                       # php-fpm
+```
+
+**pow-shield decision log** (both servers; JSON Lines, hashed IPs, reason codes, 7-day retention - `AB_LOG_DIR`, default `<AB_STATE_DIR>/log`):
+```bash
+sudo tail -f /tmp/ab_pow_state_v3/log/decisions-$(date -u +%Y%m%d).jsonl   # path depends on AB_STATE_DIR / PHP's sys_get_temp_dir()
 ```
 
 ### 3. Test Rate Limiting
@@ -330,12 +382,14 @@ All settings are listed in `docs/CONFIG.md`.
 
 ### Customize Challenge Page
 
-Edit `/var/www/html/__ab/pow.php`:
+Settings (Apache `SetEnv` / nginx `fastcgi_param`):
 
-```php
-$MEME_SRC = '/assets/img/your-image.jpg';
-$TITLE = 'Your Custom Title';
 ```
+AB_MEME_SRC=/assets/img/your-image.jpg      # image above the status text (same-origin path)
+AB_FOOTER_GIF=/assets/img/your-footer.gif
+AB_SHOW_VERSION=0                           # hide "PoW Shield v3.x" on the page
+```
+The markup lives in `__ab/lib/challenge.tpl.php` and the CSS in `__ab/lib/challenge.css.txt` if you want to restyle it.
 
 ### Adjust Rate Limits
 
@@ -375,21 +429,19 @@ The installer shows colored output indicating issues.
 
 ### Can't Access Site After Install
 
-**1. Check if site is enabled:**
+**Apache**
 ```bash
-sudo apache2ctl -S | grep example.com
-```
-
-**2. Enable manually if needed:**
-```bash
-sudo a2ensite example.com.conf
-sudo a2ensite example.com-redirect.conf
-sudo systemctl reload apache2
-```
-
-**3. Check Apache config:**
-```bash
+sudo apache2ctl -S | grep example.com            # is the site enabled?
+sudo a2ensite example.com.conf example.com-redirect.conf && sudo systemctl reload apache2
 sudo apachectl configtest
+```
+
+**nginx**
+```bash
+sudo nginx -T | grep -n "server_name example.com"   # is the site loaded?
+sudo ln -s /etc/nginx/sites-available/example.com.conf /etc/nginx/sites-enabled/ && sudo nginx -t && sudo systemctl reload nginx
+ls /run/php/*.sock                                   # does fastcgi_pass in snippets/ab_pow_php.conf point at a real socket?
+sudo tail -n 50 /var/log/nginx/error.log             # 502 = wrong/stopped php-fpm socket, 404 on /index.php = missing try_files / root
 ```
 
 ### Let's Encrypt Fails
@@ -411,21 +463,24 @@ sudo netstat -tulpn | grep :80
 sudo certbot certonly --standalone -d example.com
 ```
 
-### Infinite Redirect Loop
+### Infinite Redirect Loop / "Checking your browser…" forever
 
-**Cause:** Cloudflare or CDN caching PoW endpoints
+**Causes:** Cloudflare or a CDN caching PoW endpoints; cookies blocked; a pre-filter that does not accept the v3 cookie shape (`abp=v3.<payload>.<mac>`);
+the vhost redirecting HTTPS to itself (older installer output - re-run the installer, F13).
 
 **Solution:**
 1. Bypass cache for `/__ab/*` in Cloudflare
 2. Disable Bot Fight Mode
-3. See `docs/cloudflare-notes.md`
+3. Check the pre-filter accepts `v3` (Apache `RewriteCond ... abp=v[23]\.`, nginx `map $http_cookie $ab_has_pass`)
+4. See `docs/cloudflare-notes.md`
 
 ### 429 Too Many Requests
 
 **This is normal!** Rate limiting is working.
 
 **To adjust:**
-Edit `/etc/modsecurity/ab_pow_ratelimit.conf`
+Apache: edit `/etc/modsecurity/ab_pow_ratelimit.conf`.  nginx: edit `limit_req_zone`/`burst` in `/etc/nginx/conf.d/ab_pow.conf` and the server block.
+PHP-side limits: `AB_VERIFY_RATE`, `AB_CID_RATE` (docs/CONFIG.md).
 
 ---
 
@@ -438,24 +493,29 @@ cd pow-shield-php
 git pull origin main
 
 # Reinstall (preserves secret)
-sudo ./install.sh -d example.com -w /var/www/html -e
+sudo ./install.sh -d example.com -w /var/www/html -e                    # Apache
+sudo ./install.sh --server nginx -d example.com -w /var/www/html -e    # nginx
 ```
 
 The installer will:
 - ✅ Backup existing config
 - ✅ Preserve your secret
-- ✅ Update files
-- ✅ Reload Apache
+- ✅ Update files (the whole `__ab/` tree)
+- ✅ Reload Apache / nginx
+
+Upgrading from v1/v2?  Read `docs/MIGRATION.md` first (monitor mode, exclusions, rollback).
 
 ---
 
 ## 🗑️ Uninstallation
 
-See [UNINSTALL.md](UNINSTALL.md) or:
-
 ```bash
-sudo ./uninstall.sh
+sudo ./uninstall.sh                         # Apache (interactive)
+sudo ./uninstall.sh --server nginx -d example.com -w /var/www/html
 ```
+
+nginx: removes `conf.d/ab_pow.conf`, `snippets/ab_pow_php.conf`, the site, the secret include (backups are kept as `*.removed.<timestamp>`), the gate line in
+`.user.ini`, `__ab/` and the rotation timer, then reloads nginx.  If other server blocks include `snippets/ab_pow_php.conf` or use `$ab_need_challenge`, edit them first.
 
 ---
 
@@ -463,8 +523,10 @@ sudo ./uninstall.sh
 
 - [README.md](README.md) - Project overview
 - [docs/cloudflare-notes.md](docs/cloudflare-notes.md) - Cloudflare configuration
-- [docs/installation-checklist.md](docs/installation-checklist.md) - Manual install checklist
-- [docs/modsecurity-global-notes.md](docs/modsecurity-global-notes.md) - ModSecurity details
+- [docs/apache.md](docs/apache.md) / [docs/nginx.md](docs/nginx.md) - web-server specific guides (side by side)
+- [docs/checklist.md](docs/checklist.md) - install checklist (Apache and nginx)
+- [docs/modsecurity-global-notes.md](docs/modsecurity-global-notes.md) - ModSecurity details (Apache)
+- [docs/CONFIG.md](docs/CONFIG.md) - every `AB_*` setting · [docs/MIGRATION.md](docs/MIGRATION.md) - upgrade + rollback
 
 ---
 
