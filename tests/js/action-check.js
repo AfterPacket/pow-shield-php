@@ -1,5 +1,9 @@
 // Drives __ab/action.js in a tiny DOM stub (no browser, no dependencies):
-//   node action-check.js <challenge.json> worker|fallback      (env AB_STUB_ATTRS / AB_STUB_FORMS: JSON, optional)
+//   node action-check.js <challenge.json> worker|fallback      (env, all optional JSON:
+//      AB_STUB_ATTRS   attributes of the <script> tag (data-endpoint, data-solver, data-action-param, data-forms ...)
+//      AB_STUB_FORMS   window.PowActionForms
+//      AB_STUB_FIELDS  extra form fields {"email":"x@example.org"}
+//      AB_STUB_AUTOSUBMIT=1  no user click: wait for the script's own requestSubmit() (interstitial pages), the stub then behaves like a browser)
 // Prints JSON describing what the script did, so PHP can feed the produced token+counter to PowAction::verify().
 'use strict';
 const fs = require('fs');
@@ -11,6 +15,9 @@ const challenge = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
 const mode = process.argv[3] || 'worker';
 const attrs = process.env.AB_STUB_ATTRS ? JSON.parse(process.env.AB_STUB_ATTRS) : { 'data-base': '/__ab' };   // attributes of the <script> tag
 const formsCfg = process.env.AB_STUB_FORMS ? JSON.parse(process.env.AB_STUB_FORMS) : null;                        // window.PowActionForms (forms without data-* attributes)
+const extraFields = process.env.AB_STUB_FIELDS ? JSON.parse(process.env.AB_STUB_FIELDS) : {};
+const autosubmitMode = process.env.AB_STUB_AUTOSUBMIT === '1';
+const listedSelectors = (formsCfg || []).concat(attrs['data-forms'] ? JSON.parse(attrs['data-forms']) : []).map((c) => c.selector);
 
 class El {
   constructor(tag) { this.tag = tag; this.attrs = {}; this.value = ''; this.textContent = ''; this.children = []; }
@@ -21,7 +28,7 @@ class El {
 
 const status = new El('span');
 const form = new El('form');
-if (!formsCfg) {
+if (!listedSelectors.length) {
   form.attrs['data-pow-action'] = 'login';
   form.attrs['data-pow-account'] = 'username';
 }
@@ -31,13 +38,21 @@ form.elements = {
   pow_token: { name: 'pow_token', value: '' },
   pow_counter: { name: 'pow_counter', value: '' },
 };
+for (const [k, v] of Object.entries(extraFields)) form.elements[k] = { name: k, value: v };
 form.querySelector = () => status;
 form.querySelectorAll = () => [];
 form.appendChild = (el) => { if (el.name) form.elements[el.name] = el; return el; };
 const handlers = {};
 form.addEventListener = (ev, fn) => { handlers[ev] = fn; };
-let submits = 0, lastSubmitter = 'unset';
-form.requestSubmit = (s) => { submits++; lastSubmitter = s === undefined ? 'undefined' : s; };
+let submits = 0, lastSubmitter = 'unset', navigations = 0;
+form.requestSubmit = (s) => {
+  submits++; lastSubmitter = s === undefined ? 'undefined' : s;
+  if (autosubmitMode) {                                           // behave like a browser: fire "submit"; navigate unless prevented
+    let prevented = false;
+    handlers.submit({ preventDefault: () => { prevented = true; }, submitter: s });
+    if (!prevented) navigations++;
+  }
+};
 form.submit = () => { submits++; };
 
 let fetched = null;
@@ -48,7 +63,7 @@ const document = {
   readyState: 'complete',
   querySelectorAll: (sel) => {
     if (sel === 'form[data-pow-action]') return form.getAttribute('data-pow-action') !== null ? [form] : [];
-    if (formsCfg && sel === formsCfg[0].selector) return [form];
+    if (listedSelectors.indexOf(sel) !== -1) return [form];
     return [];
   },
   createElement: (t) => new El(t),
@@ -82,17 +97,18 @@ const sandbox = {
 vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', '..', '__ab', 'action.js'), 'utf8'), sandbox);
 
 let prevented = false;
-handlers.submit({ preventDefault: () => { prevented = true; }, submitter: { name: 'wp-submit' } });
+if (!autosubmitMode) handlers.submit({ preventDefault: () => { prevented = true; }, submitter: { name: 'wp-submit' } });
 const t0 = Date.now();
 (function wait() {
-  if (submits > 0 || Date.now() - t0 > 30000) {
+  const done = autosubmitMode ? navigations > 0 : submits > 0;
+  if (done || Date.now() - t0 > 30000) {
     let prevented2 = null;
-    if (submits > 0) {                                           // the browser fires "submit" again for requestSubmit(): must pass through
+    if (!autosubmitMode && submits > 0) {                        // the browser fires "submit" again for requestSubmit(): must pass through
       prevented2 = false;
       handlers.submit({ preventDefault: () => { prevented2 = true; } });
     }
     console.log(JSON.stringify({
-      prevented, prevented2, submits, lastSubmitter, workerUsed, workerUrls,
+      prevented, prevented2, submits, navigations, lastSubmitter, workerUsed, workerUrls,
       token: form.elements.pow_token.value, counter: form.elements.pow_counter.value,
       action: form.elements.pow_action ? form.elements.pow_action.value : null,
       formAttrs: form.attrs,

@@ -110,6 +110,21 @@ Lower level: `pow_action_challenge($action, $account = null)` (returns `token`, 
 Rollout: ship with the default `monitor`, watch the decision log (`ev:"action"`, reason codes such as `missing` mean "this request would have been
 rejected"), then set `AB_ACTION_MODE_LOGIN=enforce`.
 
+## Embedding in another application (WordPress and friends)
+
+`action.js` is configured through attributes of its own `<script>` tag (no inline script needed, so a strict Content-Security-Policy keeps working):
+
+| Attribute | Meaning |
+|-----------|---------|
+| `data-base` | directory of `action.php` / `solver.js` (default `/__ab`) |
+| `data-endpoint` | challenge URL when it is not `<base>/action.php` |
+| `data-solver` | Web Worker solver URL when it is not `<base>/solver.js` |
+| `data-action-param` | name of the POST field that carries the action name (default `action`; WordPress's admin-ajax already uses `action` to pick its handler) |
+| `data-forms` | JSON list `[{"selector":"#loginform","action":"login","account":"log","autosubmit":false}]` of forms that cannot carry `data-*` attributes (`window.PowActionForms` works too) |
+
+Form attributes: `data-pow-action`, `data-pow-account` (name of the field that holds the account; **empty = bind no account**, which comment and search forms need because auto-detection would pick up an e-mail
+field), `data-pow-autosubmit` (the script runs the check by itself once the page is ready: interstitial pages for GET requests that need work).
+
 ## Accessibility and privacy browsers
 
 No image or audio puzzle, no timing the user must beat, no third party.  The only visible element is a `role="status" aria-live="polite"`

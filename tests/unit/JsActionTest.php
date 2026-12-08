@@ -65,3 +65,53 @@ T::test('action.js: embedders override the endpoint / solver URLs and list forms
     T::eq('username', $j['formAttrs']['data-pow-account'] ?? null);
     T::ok(PowAction::verify('login', $r, $j['token'], $j['counter'], 'alice')['ok'], 'PHP accepts the result');
 });
+
+T::test('action.js: data-forms (no inline script), data-action-param, an explicitly empty account binds none, autosubmit for interstitial pages', function () {
+    if (Tools::node() === null) {
+        T::skip('node not found');
+    }
+    PowConfig::override(['AB_POW_SECRET' => T::$secret, 'AB_LOG_LEVEL' => 'off', 'AB_ACTION_MODE' => 'enforce', 'AB_BITS_MIN' => '6', 'AB_ACTION_BITS_BASE' => '10']);
+    PowKeys::resetCache();
+    $r = PowRequest::fromServer(['REMOTE_ADDR' => '198.51.100.7', 'REQUEST_URI' => '/', 'HTTP_USER_AGENT' => 'Mozilla/5.0 Firefox/128.0', 'REQUEST_METHOD' => 'POST'], []);
+    $ch = PowAction::challenge('comment', $r, null);
+    $f = tempnam(sys_get_temp_dir(), 'abch');
+    file_put_contents($f, json_encode($ch));
+    $run = static function (array $attrs, array $fields, bool $auto) use ($f): array {
+        putenv('AB_STUB_ATTRS=' . json_encode($attrs));
+        putenv('AB_STUB_FIELDS=' . json_encode($fields));
+        putenv($auto ? 'AB_STUB_AUTOSUBMIT=1' : 'AB_STUB_AUTOSUBMIT');
+        $out = [];
+        exec('"' . Tools::node() . '" ' . escapeshellarg(__DIR__ . '/../js/action-check.js') . ' ' . escapeshellarg($f) . ' worker 2>&1', $out);
+        putenv('AB_STUB_ATTRS');
+        putenv('AB_STUB_FIELDS');
+        putenv('AB_STUB_AUTOSUBMIT');
+        $j = json_decode(implode("\n", $out), true);
+        T::ok(is_array($j), 'node output: ' . implode("\n", $out));
+        return $j;
+    };
+    // (1) a comment form has an e-mail field; account "" must NOT pick it up; the action goes out as "pow_act"
+    $j = $run([
+        'data-endpoint' => '/wp-admin/admin-ajax.php?action=pow_shield_action', 'data-solver' => '/s.js', 'data-action-param' => 'pow_act',
+        'data-forms' => json_encode([['selector' => '#commentform', 'action' => 'comment', 'account' => '']]),
+    ], ['email' => 'visitor@example.org', 'author' => 'Visitor'], false);
+    T::contains('pow_act=comment', $j['fetched']['body'], 'the action travels in the configured field');
+    T::notContains('action=comment', str_replace('pow_act=comment', '', $j['fetched']['body']), 'and not in "action"');
+    T::notContains('acct=', $j['fetched']['body'], 'account "" = nothing bound, the e-mail field is not read');
+    T::eq('comment', $j['formAttrs']['data-pow-action'] ?? null, 'data-forms attaches the form without window.PowActionForms');
+    T::eq('', $j['formAttrs']['data-pow-account'] ?? 'missing', 'explicit empty account attribute');
+    T::ok(PowAction::verify('comment', $r, $j['token'], $j['counter'], null)['ok'], 'PHP accepts it with no account');
+
+    // (2) without that, the account auto-detection WOULD have used the e-mail field (this is why the empty account exists)
+    $j2 = $run(['data-base' => '/__ab', 'data-forms' => json_encode([['selector' => '#commentform', 'action' => 'comment']])], ['email' => 'visitor@example.org'], false);
+    T::contains('acct=Alice', $j2['fetched']['body'], 'auto-detection reads the first account-looking field (the stub form has a "username") when no account is configured');
+
+    // (3) autosubmit: nobody clicks; the script runs the check by itself and the (browser-like) re-submit navigates exactly once
+    $ch2 = PowAction::challenge('comment', $r, null);
+    file_put_contents($f, json_encode($ch2));
+    $j3 = $run(['data-forms' => json_encode([['selector' => '#commentform', 'action' => 'comment', 'account' => '', 'autosubmit' => true]])], [], true);
+    T::eq(1, $j3['navigations'], 'one navigation after the work is done');
+    T::eq(2, $j3['submits'], 'requestSubmit twice: the automatic one and the one after solving');
+    T::eq($ch2['token'], $j3['token']);
+    T::ok(PowAction::verify('comment', $r, $j3['token'], $j3['counter'], null)['ok']);
+    @unlink($f);
+});

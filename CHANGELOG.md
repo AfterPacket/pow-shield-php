@@ -11,6 +11,10 @@ All notable changes to pow-shield-php.  Format: [Keep a Changelog](https://keepa
 - `PowConfig::resolver()`, `PowVersion::setProduct()`, `AB_VERIFY_URL`, `AB_SOLVER_URL`, `AB_CSP_ORIGINS`, `AB_COOKIE_DOMAIN`, `AB_BEACON_URL`; `action.js` accepts `data-endpoint`, `data-solver` and
   `window.PowActionForms` (forms that cannot carry `data-*` attributes).  The challenge page also sends `CDN-Cache-Control`, `Cloudflare-CDN-Cache-Control`, `Surrogate-Control` and `Vary: Cookie`.
 
+- `action.js` (embedding in hosts that own the `action` POST field, such as WordPress admin-ajax): `data-action-param` renames the field that carries the action, `data-forms='[...]'` lists forms
+  without an inline script (strict CSP), `"account": ""` / `data-pow-account=""` binds no account (comment and search forms must not pick up the e-mail field), `data-pow-autosubmit` runs the check
+  by itself on interstitial pages.  Tests: `JsActionTest` (node DOM stub).
+
 ### Fixed (found while embedding in WordPress)
 
 - `PowUtil::status()`: when the host application has already sent an explicit status LINE (`header('HTTP/1.1 404 Not Found', true, 404)` - WordPress's `status_header()`
