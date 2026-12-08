@@ -39,7 +39,7 @@ final class NginxServer
     }
 
     /** @param array<string,string> $params extra fastcgi_param AB_* values */
-    public function __construct(array $params = [], ?string $root = null)
+    public function __construct(array $params = [], ?string $root = null, bool $peerIsCloudflare = true)
     {
         $bins = self::binaries();
         if ($bins === null) {
@@ -87,6 +87,9 @@ final class NginxServer
 
         // --- shipped http-context file, verbatim ---
         $httpCtx = (string)file_get_contents($root . '/nginx/conf.d/ab_pow.conf.example');
+        // the geo list of Cloudflare peers: for the test the loopback peer plays "Cloudflare" (or nobody)
+        $httpCtx = str_replace('/etc/nginx/cloudflare-peers.conf', self::fwd($this->dir) . '/cloudflare-peers.conf', $httpCtx);
+        file_put_contents($this->dir . '/cloudflare-peers.conf', $peerIsCloudflare ? "127.0.0.1 1;\n" : "192.0.2.0/24 1;\n");
 
         // --- shipped real-ip file semantics: trust loopback as the "proxy" ---
         $realip = "real_ip_header CF-Connecting-IP;\nreal_ip_recursive off;\nset_real_ip_from 127.0.0.1;\n";
@@ -124,13 +127,8 @@ final class NginxServer
             $np
         );
         $this->nginxProc = $t;
-        for ($i = 0; $i < 100; $i++) {
-            $s = @fsockopen('127.0.0.1', $this->port, $e1, $e2, 0.2);
-            if ($s) {
-                fclose($s);
-                return;
-            }
-            usleep(100000);
+        if (Ready::http($this->port, '/status/ready', 80, 200)) {      // goes through nginx AND php-cgi
+            return;
         }
         throw new RuntimeException('nginx did not start: ' . @file_get_contents($this->dir . '/logs/out.log') . @file_get_contents($this->dir . '/logs/error.log'));
     }

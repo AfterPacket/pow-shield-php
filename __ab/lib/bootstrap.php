@@ -7,7 +7,7 @@ if (defined('AB_POW_BOOT')) {
 define('AB_POW_BOOT', 1);
 
 $__ab_lib = __DIR__;
-foreach (['Util', 'Config', 'Keys', 'Crypto', 'Store', 'State', 'Path', 'Net', 'Request', 'Log', 'Bind', 'Risk', 'Revoke', 'Pass', 'Challenge', 'Gate'] as $__ab_f) {
+foreach (['Util', 'Config', 'Keys', 'Crypto', 'Store', 'State', 'Path', 'Net', 'Tls', 'Request', 'Log', 'Bind', 'Risk', 'Revoke', 'Pass', 'Challenge', 'Gate'] as $__ab_f) {
     require_once $__ab_lib . '/' . $__ab_f . '.php';
 }
 

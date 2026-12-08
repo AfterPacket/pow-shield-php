@@ -16,6 +16,24 @@ final class Http
      */
     public static function request(string $host, int $port, string $method, string $target, array $headers = [], string $body = ''): array
     {
+        // Only idempotent requests are retried, and only when the connection produced no response at all
+        // (never re-send a POST: the server may have processed it, e.g. consumed a single-use token).
+        $tries = in_array($method, ['GET', 'HEAD'], true) ? 3 : 1;
+        for ($i = 1;; $i++) {
+            try {
+                return self::once($host, $port, $method, $target, $headers, $body);
+            } catch (RuntimeException $e) {
+                if ($i >= $tries || strpos($e->getMessage(), 'REFUSED') === 0) {
+                    throw $e;
+                }
+                usleep(200000);
+            }
+        }
+    }
+
+    /** @return array{status:int,headers:array<string,list<string>>,body:string,ms:float} */
+    private static function once(string $host, int $port, string $method, string $target, array $headers, string $body): array
+    {
         $ip = Loopback::assert($host);
         $t0 = microtime(true);
         $fp = @stream_socket_client("tcp://$ip:$port", $en, $es, 10);
@@ -92,6 +110,26 @@ final class Http
 }
 
 /** One simulated client: its own cookie jar, IP (via trusted CF-Connecting-IP), UA and optional TLS fingerprint. */
+final class Ready
+{
+    /** Wait until a real HTTP response (any status) comes back - a TCP accept alone is not enough. */
+    public static function http(int $port, string $path = '/__ab/solver.js', int $tries = 60, int $wantStatus = 0): bool
+    {
+        for ($i = 0; $i < $tries; $i++) {
+            try {
+                $r = Http::request('127.0.0.1', $port, 'GET', $path, ['Accept' => '*/*']);
+                if ($r['status'] > 0 && ($wantStatus === 0 || $r['status'] === $wantStatus)) {
+                    return true;
+                }
+            } catch (Throwable $e) {
+                // not ready yet
+            }
+            usleep(150000);
+        }
+        return false;
+    }
+}
+
 final class Client
 {
     public string $host = '127.0.0.1';

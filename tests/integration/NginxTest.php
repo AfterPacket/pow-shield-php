@@ -5,9 +5,9 @@ require_once __DIR__ . '/../lib/NginxServer.php';
 
 T::suite('nginx glue (real nginx + php-cgi, shipped example configs)');
 
-function t_ngx(array $params, callable $fn): void
+function t_ngx(array $params, callable $fn, bool $peerIsCloudflare = true): void
 {
-    $s = new NginxServer($params);
+    $s = new NginxServer($params, null, $peerIsCloudflare);
     try {
         $fn($s);
     } finally {
@@ -117,4 +117,38 @@ T::test('nginx edge rate limit (limit_req zones from the shipped example) answer
         T::ok(in_array(429, $codes, true), 'limit_req kicked in: ' . implode(',', $codes));
         T::ok(in_array(400, $codes, true), 'the first requests reached PHP (bad token => 400): ' . implode(',', $codes));
     });
+});
+
+T::test('nginx forwards TLS fingerprints to PHP ONLY when the TCP peer is Cloudflare, blanks inbound copies otherwise', function () {
+    t_ngx_skip();
+    $ja4a = 't13d1516h2_8daaf6152771_b186095e22b0';
+    $ja4b = 't13d3112h2_e8f1e7e78f70_6c4e0c0f9e53';
+    // peer IS a Cloudflare address (shipped geo/map): fingerprint reaches PHP as AB_TLS_JA4, cookie is bound
+    t_ngx(['AB_TLS_BIND' => 'enforce'], function (NginxServer $s) use ($ja4a, $ja4b) {
+        $a = new Client($s->port);
+        $a->ja4 = $ja4a;
+        $a->passGate('/');
+        [$ok, $p] = PowToken::parse($a->jar['abp'], 'pass');
+        T::eq('ja4', $p['fk'] ?? null, 'cookie is bound to the fingerprint nginx forwarded');
+        $b = new Client($s->port);
+        $b->jar['abp'] = $a->jar['abp'];
+        $b->ja4 = $ja4b;
+        T::ok(strpos($b->get('/x')['body'], 'APP-OK') === false, 'other TLS stack => re-challenged through nginx too');
+        $c = new Client($s->port);
+        $c->jar['abp'] = $a->jar['abp'];
+        $c->ja4 = $ja4a;
+        T::ok(strpos($c->get('/x')['body'], 'APP-OK') !== false, 'same fingerprint passes');
+    }, true);
+    // peer is NOT Cloudflare: nginx blanks the headers, PHP never sees a fingerprint (no binding, strict limits only)
+    t_ngx(['AB_TLS_BIND' => 'enforce'], function (NginxServer $s) use ($ja4a, $ja4b) {
+        $a = new Client($s->port);
+        $a->ja4 = $ja4a;
+        $a->passGate('/');
+        [$ok, $p] = PowToken::parse($a->jar['abp'], 'pass');
+        T::ok(!isset($p['fk']), 'forged/untrusted fingerprint header is never bound');
+        $b = new Client($s->port);
+        $b->jar['abp'] = $a->jar['abp'];
+        $b->ja4 = $ja4b;
+        T::ok(strpos($b->get('/x')['body'], 'APP-OK') !== false, 'nothing to compare => IP-prefix binding only, no hard failure');
+    }, false);
 });

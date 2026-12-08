@@ -38,9 +38,9 @@ final class PowChallenge
     }
 
     /** @return array{next:string,qs:string,minTier:int,pcid:?string,pt:int,why:string} */
-    public static function context(PowRequest $r, string $why = '', int $minTier = 0, string $next = '/', string $qs = ''): array
+    public static function context(PowRequest $r, string $why = '', int $minTier = 0, string $next = '/', string $qs = '', ?string $pcid = null, int $pt = 0): array
     {
-        $ctx = ['next' => $next, 'qs' => $qs, 'minTier' => $minTier, 'pcid' => null, 'pt' => 0, 'why' => $why];
+        $ctx = ['next' => $next, 'qs' => $qs, 'minTier' => $minTier, 'pcid' => $pcid, 'pt' => $pt, 'why' => $why];
         // A revoked (denylisted) cookie must not buy its way back at a low tier just by
         // asking /__ab/pow.php directly.
         [$ok, $p] = PowToken::parse($r->cookie(PowPass::cookieName()), 'pass');
@@ -48,6 +48,7 @@ final class PowChallenge
             if (PowRevoke::isRevoked($p['cid']) !== null) {
                 $ctx['minTier'] = 3;
                 $ctx['why'] = 'revoked';
+                $ctx['pcid'] = null;            // a revoked id is never inherited
             }
         }
         return $ctx;

@@ -95,6 +95,17 @@
   #   php_value auto_prepend_file /var/www/example.com/public/__ab/gate.php
   # </IfModule>
 
+  # ---- TLS fingerprints for AB_TLS_BIND (optional) ----------------------------------------------
+  # Behind Cloudflare with the managed transform "Add bot protection headers" the request carries
+  # `cf-ja4` and `cf-ja3-hash`.  They are only believable when the TCP peer is Cloudflare.  This include
+  # (written by scripts/update-cloudflare-ips.sh.example) removes inbound copies from everybody else
+  # using %{CONN_REMOTE_ADDR}, which is the real peer even when mod_remoteip rewrote REMOTE_ADDR.
+  # Not behind Cloudflare?  Strip them unconditionally:  RequestHeader unset CF-JA4  /  CF-JA3-Hash
+  #   IncludeOptional /etc/apache2/cloudflare/ab-fp-strip.conf
+  #   SetEnv AB_FP_TRUST always         # the headers that survive are Cloudflare's
+  #   SetEnv AB_TLS_BIND monitor        # off | monitor (default) | enforce
+  # Direct TLS (no proxy): feed AB_TLS_JA4 / AB_TLS_JA3 from a server-side module via SetEnv/environment.
+
   # ---- never serve the library / extension code of the gate over HTTP ----
   <LocationMatch "^/__ab/((lib|ext)(/|$)|gate\.php$|pow_tier\.php$)">
     Require all denied

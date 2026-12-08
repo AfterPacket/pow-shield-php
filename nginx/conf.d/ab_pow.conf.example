@@ -26,3 +26,23 @@ map "$request_method:$ab_has_pass" $ab_need_challenge {
 limit_req_zone $binary_remote_addr zone=ab_pow:10m        rate=60r/m;
 limit_req_zone $binary_remote_addr zone=ab_pow_verify:10m rate=15r/m;
 limit_req_zone $binary_remote_addr zone=ab_pow_misc:10m   rate=120r/m;
+
+# ---- 3. TLS client fingerprints (optional, for AB_TLS_BIND) ------------------------------------------
+# Cloudflare's managed transform "Add bot protection headers" adds the request headers `cf-ja4` and
+# `cf-ja3-hash`.  They are only believable when the TCP peer really IS Cloudflare, so nginx forwards them
+# to PHP (as the server-side variables AB_TLS_JA4 / AB_TLS_JA3) only in that case, and always blanks the raw
+# client-supplied copies (snippets/ab_pow_php.conf).  $realip_remote_addr is the real TCP peer even when the
+# realip module has replaced $remote_addr.  Without Cloudflare (direct TLS): feed these variables from your
+# own ja3/ja4 nginx module instead, e.g.  `map $http_ssl_ja4 $ab_ja4 { default $http_ssl_ja4; }`.
+geo $realip_remote_addr $ab_peer_is_cf {
+    default 0;
+    include /etc/nginx/cloudflare-peers.conf;        # written by scripts/update-cloudflare-ips.sh.example
+}
+map $ab_peer_is_cf $ab_ja4 {
+    1       $http_cf_ja4;
+    default "";
+}
+map $ab_peer_is_cf $ab_ja3 {
+    1       $http_cf_ja3_hash;
+    default "";
+}

@@ -113,27 +113,68 @@ final class PowGate
             return $v;
         }
 
-        // 5. identity binding: client network prefix (soft: a mismatch re-challenges at a higher tier)
+        // 5. identity binding.  A mismatch NEVER bans: it re-challenges at a higher tier, and the new pass
+        //    inherits the cookie id (pcid) so cookie-jar sharing / replay from other hosts becomes visible
+        //    (rebind counter -> revocation after AB_MAX_REBINDS).
+        $why = null;
         $bind = PowConfig::mode('AB_BIND_IP', 'enforce');
         if ($bind !== 'off' && !PowBind::ipMatches((string)($p['ipb'] ?? ''), $r->ip)) {
             if ($bind === 'enforce') {
-                $v = self::challenge('ipb-mismatch', min(3, $tier + 1));
+                $why = 'ipb-mismatch';
+            } else {
+                PowLog::event('monitor', 'ipb-mismatch', ['cid' => $cid], $r);
+            }
+        }
+        $strict = false;
+        $tlsMode = PowConfig::mode('AB_TLS_BIND', 'monitor');
+        if ($tlsMode !== 'off') {
+            $cmp = PowBind::tlsCompare($p, $r->fp);
+            if ($cmp === 'mismatch') {
+                if ($tlsMode === 'enforce') {
+                    $why = $why ?? 'tls-mismatch';
+                } else {
+                    PowLog::event('monitor', 'tls-mismatch', ['cid' => $cid], $r);
+                }
+            } elseif ($cmp === 'soft') {
+                PowLog::event('monitor', 'tls-ja3-soft', ['cid' => $cid], $r);
+                $strict = $tlsMode === 'enforce';
+            } elseif ($cmp === 'none') {
+                // no fingerprint on one side: fall back to the IP-prefix binding plus stricter per-cookie
+                // limits.  Never a hard failure.
+                $strict = $tlsMode === 'enforce';
+            }
+        }
+        if ($why !== null) {
+            $rebinds = PowState::count('rebind', $cid);
+            if ($rebinds >= PowConfig::int('AB_MAX_REBINDS', 4, 1, 100)) {
+                PowRevoke::revoke($cid, 'rebind-flood', $r);
+                $v = PowConfig::get('AB_REVOKE_ACTION', 'tier3') === 'block'
+                    ? new PowVerdict('block', 'rebind-flood')
+                    : self::challenge('rebind-flood', 3);
                 $v->cid = $cid;
                 return $v;
             }
-            PowLog::event('monitor', 'ipb-mismatch', ['cid' => $cid], $r);
+            $v = self::challenge($why, min(3, $tier + 1 + $rebinds));
+            $v->cid = $cid;
+            $v->pcid = $cid;
+            $v->pt = $tier;
+            return $v;
         }
 
-        // 6. per-cookie rate limit
+        // 6. per-cookie rate limit (stricter when no fingerprint is available in enforce mode)
         $rlMode = PowConfig::mode('AB_CID_RATE_MODE', 'enforce');
         if ($rlMode !== 'off') {
             $limit = PowConfig::int('AB_CID_RATE', 240, 5, 100000);
+            if ($strict) {
+                $limit = max(5, intdiv($limit * PowConfig::int('AB_STRICT_RATE_PCT', 50, 10, 100), 100));
+            }
             $n = PowState::bump('rl', $cid, 60);
             if ($n > $limit) {
                 if ($rlMode === 'enforce') {
                     $v = new PowVerdict('throttle', 'cid-rate');
                     $v->retryAfter = 30;
                     $v->cid = $cid;
+                    $v->strict = $strict;
                     return $v;
                 }
                 PowLog::event('monitor', 'cid-rate', ['cid' => $cid, 'n' => $n], $r);
@@ -142,6 +183,7 @@ final class PowGate
 
         $v = new PowVerdict('allow', 'ok');
         $v->cid = $cid;
+        $v->strict = $strict;
         return $v;
     }
 
@@ -184,7 +226,7 @@ final class PowGate
             default: // challenge
                 if ($r->isNavigation()) {
                     [$next, $qs] = $r->targetParts();
-                    PowChallenge::render($r, PowChallenge::context($r, $v->reason, $v->minTier, $next, $qs));
+                    PowChallenge::render($r, PowChallenge::context($r, $v->reason, $v->minTier, $next, $qs, $v->pcid, $v->pt));
                     exit;
                 }
                 // fetch()/XHR/curl/scanners: no HTML page, just a machine readable refusal

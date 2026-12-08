@@ -17,6 +17,14 @@ fastcgi_param PHP_VALUE "auto_prepend_file=/var/www/example.com/public/__ab/gate
 # ---- secret (root-only file written by rotate-pow-secret.sh) ----------------------------------
 include /etc/nginx/ab_pow_secret.conf;
 
+# ---- TLS fingerprint pass-through (AB_TLS_BIND) -------------------------------------------------
+# Trusted values only (peer is Cloudflare, see conf.d/ab_pow.conf); inbound client copies are blanked.
+fastcgi_param AB_TLS_JA4        $ab_ja4;
+fastcgi_param AB_TLS_JA3        $ab_ja3;
+fastcgi_param HTTP_CF_JA4       "";
+fastcgi_param HTTP_CF_JA3_HASH  "";
+# fastcgi_param AB_TLS_BIND     "enforce";     # off | monitor (default) | enforce
+
 # ---- non-secret settings: see docs/CONFIG.md for the full list --------------------------------
 # Real client address: nginx realip (cloudflare-realip.conf) already put it into REMOTE_ADDR, so
 # nothing else is needed.  Without the realip module you can let the gate do it instead:

@@ -56,13 +56,8 @@ final class Server
         if (!is_resource($this->proc)) {
             throw new RuntimeException('cannot start php -S');
         }
-        for ($i = 0; $i < 100; $i++) {
-            $s = @fsockopen('127.0.0.1', $this->port, $e1, $e2, 0.2);
-            if ($s) {
-                fclose($s);
-                return;
-            }
-            usleep(100000);
+        if (Ready::http($this->port)) {
+            return;
         }
         throw new RuntimeException('server did not start; see ' . $log);
     }

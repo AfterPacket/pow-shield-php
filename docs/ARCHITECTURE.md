@@ -44,8 +44,10 @@ The gate is a no-op on the CLI (cron jobs, artisan, wp-cli).
 3. **Cookie** – `abp = v3.<payload>.<mac>`; verified with HMAC-SHA-256 (HKDF sub-key `pass`), `typ=pass`, expiry,
    UA hash.
 4. **Revocation** – the cookie id (`cid`) is looked up in the server-side denylist.
-5. **Binding** – the network prefix (/24 IPv4, /56 IPv6) must match the one in the cookie (`ipb`).  Mismatch =>
-   re-challenge one tier higher (never a ban).
+5. **Binding** – the network prefix (/24 IPv4, /56 IPv6) must match the one in the cookie (`ipb`), and when a trusted TLS fingerprint
+   (JA4, JA3 fallback) is available the stable segments must match (`fk/fb/fc/ft`).  Mismatch => re-challenge one tier higher,
+   the new pass inherits the cookie id; repeated rebinds revoke it (never a ban on first mismatch).  No fingerprint => IP-prefix
+   binding plus a stricter per-cookie limit, never a hard failure.
 6. **Per-cookie rate limit** (`AB_CID_RATE`, default 240/min) => 429.
 7. **Challenge** – navigations get the interstitial page (HTTP 200, URL unchanged); everything else gets
    `403 {"ok":false,"error":"pow-required"}`.

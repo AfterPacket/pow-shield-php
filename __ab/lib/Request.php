@@ -16,6 +16,10 @@ final class PowRequest
     public array $headers = [];
     /** @var array<string,mixed> */
     public array $cookies = [];
+    /** @var array{kind:string,a?:string,b?:string,c?:string,h?:string}|null trusted TLS fingerprint, see PowTls */
+    public ?array $fp = null;
+    /** true when a fingerprint header arrived from a source we do not trust (ignored and stripped) */
+    public bool $fpSpoofed = false;
 
     /**
      * @param array<string,mixed> $server $_SERVER shaped
@@ -45,12 +49,24 @@ final class PowRequest
         $r->https = ($https !== '' && strtolower($https) !== 'off')
             || (PowNet::isTrusted($r->peer) && strtolower($r->headers['x-forwarded-proto'] ?? '') === 'https');
         $r->cookies = $cookies;
+        [$r->fp, $r->fpSpoofed, $strip] = PowTls::resolve($server, $r->headers, $r->peer);
+        foreach ($strip as $k) {
+            unset($r->headers[strtolower(str_replace('_', '-', substr($k, 5)))]);
+        }
+        $r->stripKeys = $strip;
         return $r;
     }
 
+    /** @var list<string> $_SERVER keys of untrusted fingerprint headers (removed from the superglobal by fromGlobals) */
+    public array $stripKeys = [];
+
     public static function fromGlobals(): self
     {
-        return self::fromServer($_SERVER, $_COOKIE);
+        $r = self::fromServer($_SERVER, $_COOKIE);
+        foreach ($r->stripKeys as $k) {
+            unset($_SERVER[$k]);          // the application must not see a forged fingerprint header either
+        }
+        return $r;
     }
 
     public function header(string $name): string

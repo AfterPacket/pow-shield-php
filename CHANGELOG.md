@@ -5,6 +5,18 @@ All notable changes to pow-shield-php.  Format: [Keep a Changelog](https://keepa
 
 ## [Unreleased] - 3.0.0 (branch `dev`)
 
+### Item 2 - Bind the pass to client identity
+
+#### Added
+- TLS-fingerprint binding (`AB_TLS_BIND` off|monitor|enforce, default monitor): JA4 with JA3 fallback from a trusted proxy header
+  (Cloudflare `cf-ja4` / `cf-ja3-hash`, configurable) or a server-set variable (`AB_TLS_JA4`/`AB_TLS_JA3`, direct-TLS modules).
+  Only the **stable JA4 segments** (cipher hash, extension hash) are compared, so h2 -> h3 flips do not break users; JA3 mismatches are soft.
+- Headers are trusted only from trusted proxies (`AB_FP_TRUST`); untrusted copies are ignored and removed from `$_SERVER`.
+  nginx (`geo $realip_remote_addr`) and Apache (`ab-fp-strip.conf`) examples strip inbound copies.
+- Rebind handling: a binding mismatch re-challenges one tier higher (never a ban), the new pass inherits the cookie id, repeated rebinds
+  (`AB_MAX_REBINDS`) revoke it.  No fingerprint => IP-prefix binding + stricter per-cookie limit (`AB_STRICT_RATE_PCT`), never a hard failure.
+- Tests: `TlsTest`, `TlsBindTest`, nginx fingerprint forwarding test.
+
 ### Item 1 - Foundation (findings F1-F15, see `docs/SECURITY-FINDINGS.md`)
 
 #### Added

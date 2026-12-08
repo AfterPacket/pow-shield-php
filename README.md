@@ -9,7 +9,7 @@ It issues a signed cookie (`abp`) after a browser completes a **SHA-256** work c
 Works with **Apache or nginx** (the security logic is PHP: `__ab/gate.php`, loaded with `auto_prepend_file`).
 
 > **v3 hardening (branch `dev`):** authoritative server-side cookie verification, single-use challenge tokens, IP-prefix binding,
-> per-cookie rate limits and revocation, HKDF sub-keys with `typ` tags, bounded atomic state.  See `docs/ARCHITECTURE.md`,
+> per-cookie rate limits and revocation, optional TLS-fingerprint binding (JA4/JA3), HKDF sub-keys with `typ` tags, bounded atomic state.  See `docs/ARCHITECTURE.md`,
 > `docs/SECURITY-FINDINGS.md` and `CHANGELOG.md`.  Honest limits: a PoW gate raises the *cost* of automation; it cannot stop a
 > determined agent that drives a real browser (details in `docs/SECURITY-FINDINGS.md`).
 

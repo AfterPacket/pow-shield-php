@@ -51,6 +51,41 @@ Check a deployment with `php scripts/ab-cli.php --env-file <your env file> check
 | `AB_CHALLENGE_STATUS` | `200` | HTTP status of the interstitial page |
 | `AB_BOT_PATHS` | `/.env,/wp-login.php,/xmlrpc.php,/admin,/phpmyadmin,/.git,/server-status` | whole-segment matches that add risk |
 
+## Identity binding (Item 2)
+
+A pass cookie is bound to the visitor's **network prefix** (always) and, optionally, to the **TLS fingerprint** of the client.  A mismatch
+never bans: the visitor is re-challenged one tier higher, and the new pass **inherits the cookie id**, so a cookie jar shared between
+workers shows up as repeated *rebinds* (`AB_MAX_REBINDS`) and gets revoked.  Intent: a cookie solved in a headless browser must not work
+when replayed from curl, sqlmap or nuclei.
+
+| Variable | Default | Meaning |
+|----------|---------|---------|
+| `AB_TLS_BIND` | `monitor` | `off` / `monitor` / `enforce` |
+| `AB_TLS_FP_HEADER_JA4` | `CF-JA4` | header carrying the JA4 fingerprint (Cloudflare managed transform "Add bot protection headers": `cf-ja4`) |
+| `AB_TLS_FP_HEADER_JA3` | `CF-JA3-Hash` | JA3 fallback header (`cf-ja3-hash`) |
+| `AB_TLS_FP_ENV_JA4` / `AB_TLS_FP_ENV_JA3` | `AB_TLS_JA4` / `AB_TLS_JA3` | names of **server-set variables** (nginx `fastcgi_param`, Apache `SetEnv`/module) - the direct-TLS path, always trusted |
+| `AB_FP_TRUST` | `proxy-list` | when a fingerprint *header* is believed: `proxy-list` (TCP peer in `AB_TRUSTED_PROXIES`), `always` (the web server strips inbound copies and the origin is only reachable via the proxy), `never` |
+| `AB_TLS_JA3_ENFORCE` | `0` | JA3 is unstable (Chrome randomises the extension order): a JA3 mismatch is "soft" (logged + stricter limits) unless this is `1` |
+| `AB_STRICT_RATE_PCT` | `50` | per-cookie limit (percentage of `AB_CID_RATE`) when no fingerprint is available in `enforce` mode |
+| `AB_MAX_REBINDS` | `4` | rebinds of one cookie id (per cookie lifetime) before it is revoked (`rebind-flood`) |
+
+How it is compared (JA4 = `<a>_<b>_<c>`): the **stable segments** `b` (cipher-suite hash) and `c` (extension hash) are compared, never the
+`a` prefix (transport/version/SNI/ALPN/counts), so an h2 -> h3 switch or extension-count churn does not break users.  Over QUIC the extension
+hash changes, so `c` is only compared when the transport letter (`t` vs `q`) is the same.  Raw fingerprints are never stored: the cookie holds
+keyed HMAC tags (HKDF sub-key `tlsb`).
+
+If no fingerprint is available (not configured, header absent, or the request did not come through the fingerprinting proxy): the IP-prefix
+binding stays, and in `enforce` mode the per-cookie rate limit is tightened (`AB_STRICT_RATE_PCT`).  It is **never** a hard failure.
+
+Trust and stripping:
+* Headers are accepted only from trusted proxies.  Untrusted copies are ignored **and removed from `$_SERVER`**.
+* nginx: `nginx/conf.d/ab_pow.conf.example` forwards `cf-ja4`/`cf-ja3-hash` as `AB_TLS_JA4`/`AB_TLS_JA3` only when `$realip_remote_addr` is a Cloudflare
+  address and blanks the raw headers (`fastcgi_param HTTP_CF_JA4 "";`).
+* Apache: `scripts/update-cloudflare-ips.sh.example` writes `ab-fp-strip.conf` (`RequestHeader unset CF-JA4 "expr=!(%{CONN_REMOTE_ADDR} -ipmatch ...)"`;
+  `CONN_REMOTE_ADDR` is the real peer even with mod_remoteip); then `SetEnv AB_FP_TRUST always`.
+* Without a proxy (direct TLS) use a JA3/JA4 module and pass its value through `AB_TLS_JA4`/`AB_TLS_JA3`.
+* Lock the origin to Cloudflare's ranges; a request that bypasses the proxy carries no trusted fingerprint (it is treated as "none", see above).
+
 ## Algorithms
 
 | Variable | Default | Meaning |

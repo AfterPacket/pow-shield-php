@@ -102,7 +102,19 @@ if (!PowWork::meets($hash, $token, $counter, $bits)) {
 }
 
 // ---- success: mint the pass cookie ------------------------------------------------------
-$cid = PowUtil::id(16);                       // 128-bit CSPRNG cookie id
+// A re-challenge caused by a binding mismatch (other network / other TLS stack) carries the old cookie id
+// (`pcid`, inside the signed token).  The new pass inherits it - so per-cookie limits, trust and revocation
+// follow the identity - and every such rebind is counted (see AB_MAX_REBINDS in the gate).
+$cid = null;
+$pcid = $tok['pcid'] ?? null;
+if (is_string($pcid) && strlen($pcid) >= 22 && PowRevoke::isRevoked($pcid) === null) {
+    $cid = $pcid;
+    PowState::bump('rebind', $cid, PowPass::ttl());
+    PowLog::event('verify', 'rebind', ['cid' => $cid], $r);
+}
+if ($cid === null) {
+    $cid = PowUtil::id(16);                   // 128-bit CSPRNG cookie id
+}
 $tier = max(0, min(3, (int)($tok['tier'] ?? 0)));
 $cookie = PowPass::mint($r, $cid, $tier);
 PowPass::send($cookie, $r);
