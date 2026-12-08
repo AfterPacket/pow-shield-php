@@ -1,7 +1,8 @@
 <?php
 /** @var string $headline @var string $subtext @var int $bits @var int $ttl @var bool $isMobile @var bool $isPrivacy
  *  @var string $token @var string $target @var bool $debug @var string $nonce @var string $base
- *  @var string $memeSrc @var string $footerGif @var string $css @var bool $showVersion @var string $versionLabel */
+ *  @var string $memeSrc @var string $footerGif @var string $css @var bool $showVersion @var string $versionLabel
+ *  @var string $verifyUrl @var string $solverUrl */
 $h = static function (string $s): string {
     return htmlspecialchars($s, ENT_QUOTES, 'UTF-8');
 };
@@ -82,6 +83,8 @@ $js = static function ($v): string {
   const BITS   = <?= (int)$bits ?>;
   const PH     = 'sha256';
   const BASE   = <?= $js($base) ?>;
+  const VERIFY_URL = <?= $js($verifyUrl) ?>;
+  const SOLVER_URL = <?= $js($solverUrl) ?>;
   const DEBUG  = <?= $debug ? 'true' : 'false' ?>;
 
   const pbar  = document.getElementById('pbar');
@@ -127,7 +130,7 @@ $js = static function ($v): string {
   function solveWorker(){
     return new Promise((resolve, reject) => {
       let w;
-      try { w = new Worker(BASE + '/solver.js'); } catch (e) { reject(e); return; }
+      try { w = new Worker(SOLVER_URL); } catch (e) { reject(e); return; }
       const t0 = performance.now();
       w.onmessage = (ev) => {
         const d = ev.data || {};
@@ -177,7 +180,7 @@ $js = static function ($v): string {
     body.set('token', TOKEN);
     body.set('counter', String(counter));
     body.set('next', TARGET);
-    const resp = await fetch(BASE + '/pow-verify.php', {
+    const resp = await fetch(VERIFY_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body, credentials: 'include', redirect: 'follow', cache: 'no-store',
@@ -209,7 +212,7 @@ $js = static function ($v): string {
       const msg = String((e && e.message) || e);
       if (DEBUG) logDiag('Error: ' + msg);
       if (msg.startsWith('verify-http-429')) fail('Too many attempts (429). Wait a moment and retry.');
-      else if (msg.startsWith('verify-http-403')) fail('Verify request blocked (403). A blocker/WAF may be stopping ' + BASE + '/pow-verify.php.');
+      else if (msg.startsWith('verify-http-403')) fail('Verify request blocked (403). A blocker/WAF may be stopping ' + VERIFY_URL + '.');
       else if (msg === 'no-webcrypto') fail('This browser can\u2019t run the check (Web Worker and WebCrypto unavailable).');
       else fail('Couldn\u2019t complete the check. Please retry.');
     }

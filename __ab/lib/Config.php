@@ -18,6 +18,21 @@ final class PowConfig
     /** @var array<string,string> */
     private static array $over = [];
 
+    /** @var (callable(string):?string)|null embedder hook (WordPress plugin: settings page / wp-config constants) */
+    private static $resolver = null;
+
+    /**
+     * Last-resort source consulted AFTER overrides, the process environment and $_SERVER.  An embedding application (the
+     * WordPress plugin) uses it to feed settings from its own storage.  The callable receives the AB_* name and returns a
+     * string or null.
+     *
+     * @param (callable(string):?string)|null $fn
+     */
+    public static function resolver(?callable $fn): void
+    {
+        self::$resolver = $fn;
+    }
+
     /** @param array<string,string|int|bool> $o */
     public static function override(array $o): void
     {
@@ -36,6 +51,12 @@ final class PowConfig
         foreach ([$name, 'REDIRECT_' . $name] as $k) {
             if (isset($_SERVER[$k]) && is_string($_SERVER[$k]) && $_SERVER[$k] !== '') {
                 return $_SERVER[$k];
+            }
+        }
+        if (self::$resolver !== null) {
+            $v = (self::$resolver)($name);
+            if (is_string($v) && $v !== '') {
+                return $v;
             }
         }
         return $default;

@@ -85,6 +85,8 @@ final class T
     /** Fresh library state before every test. */
     public static function reset(array $cfg = []): void
     {
+        PowConfig::resolver(null);
+        PowVersion::clearProduct();
         PowConfig::override(array_merge(['AB_POW_SECRET' => self::$secret, 'AB_LOG_LEVEL' => 'off'], $cfg));
         PowStores::use(new PowMemoryStore());
         PowTime::set(null);

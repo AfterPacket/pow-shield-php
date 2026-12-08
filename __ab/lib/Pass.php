@@ -35,12 +35,18 @@ final class PowPass
     {
         $secure = PowConfig::get('AB_COOKIE_SECURE', 'auto');
         $isSecure = $secure === 'auto' ? true : in_array(strtolower($secure), ['1', 'true', 'yes', 'on'], true);
-        setcookie(self::cookieName(), $value, [
+        $opts = [
             'expires'  => PowTime::now() + self::ttl(),
             'path'     => '/',
             'secure'   => $isSecure,
             'httponly' => true,
             'samesite' => 'Lax',
-        ]);
+        ];
+        // AB_COOKIE_DOMAIN (".example.com") makes the pass valid for www and non-www alike; host-only by default
+        $domain = PowConfig::get('AB_COOKIE_DOMAIN');
+        if ($domain !== '' && preg_match('/^\.?[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$/D', $domain) === 1) {
+            $opts['domain'] = $domain;
+        }
+        setcookie(self::cookieName(), $value, $opts);
     }
 }

@@ -5,6 +5,12 @@ All notable changes to pow-shield-php.  Format: [Keep a Changelog](https://keepa
 
 ## [3.0.0-dev] - Unreleased (branch `dev`)
 
+### Embedder hooks (for the WordPress plugin and other hosts)
+
+- `PowVerify::handle()` (`lib/Verify.php`) is the transport-independent verification core; `pow-verify.php` is now a thin wrapper.
+- `PowConfig::resolver()`, `PowVersion::setProduct()`, `AB_VERIFY_URL`, `AB_SOLVER_URL`, `AB_CSP_ORIGINS`, `AB_COOKIE_DOMAIN`, `AB_BEACON_URL`; `action.js` accepts `data-endpoint`, `data-solver` and
+  `window.PowActionForms` (forms that cannot carry `data-*` attributes).  The challenge page also sends `CDN-Cache-Control`, `Cloudflare-CDN-Cache-Control`, `Surrogate-Control` and `Vary: Cookie`.
+
 ### Item 4 - Behavioural detection and revocation
 
 #### Added

@@ -1,5 +1,5 @@
 // Drives __ab/action.js in a tiny DOM stub (no browser, no dependencies):
-//   node action-check.js <challenge.json> worker|fallback
+//   node action-check.js <challenge.json> worker|fallback      (env AB_STUB_ATTRS / AB_STUB_FORMS: JSON, optional)
 // Prints JSON describing what the script did, so PHP can feed the produced token+counter to PowAction::verify().
 'use strict';
 const fs = require('fs');
@@ -9,6 +9,8 @@ const solver = require(path.join(__dirname, '..', '..', '__ab', 'solver.js'));
 
 const challenge = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
 const mode = process.argv[3] || 'worker';
+const attrs = process.env.AB_STUB_ATTRS ? JSON.parse(process.env.AB_STUB_ATTRS) : { 'data-base': '/__ab' };   // attributes of the <script> tag
+const formsCfg = process.env.AB_STUB_FORMS ? JSON.parse(process.env.AB_STUB_FORMS) : null;                        // window.PowActionForms (forms without data-* attributes)
 
 class El {
   constructor(tag) { this.tag = tag; this.attrs = {}; this.value = ''; this.textContent = ''; this.children = []; }
@@ -19,8 +21,10 @@ class El {
 
 const status = new El('span');
 const form = new El('form');
-form.attrs['data-pow-action'] = 'login';
-form.attrs['data-pow-account'] = 'username';
+if (!formsCfg) {
+  form.attrs['data-pow-action'] = 'login';
+  form.attrs['data-pow-account'] = 'username';
+}
 form.elements = {
   username: { name: 'username', value: 'Alice' },
   password: { name: 'password', value: 'secret' },
@@ -40,18 +44,23 @@ let fetched = null;
 const window = {};
 const head = { appendChild: (el) => { setTimeout(() => { window.PowSolver = solver; el.onload && el.onload(); }, 0); } };
 const document = {
-  currentScript: { getAttribute: (k) => (k === 'data-base' ? '/__ab' : null) },
+  currentScript: { getAttribute: (k) => (Object.prototype.hasOwnProperty.call(attrs, k) ? attrs[k] : null) },
   readyState: 'complete',
-  querySelectorAll: (sel) => (sel === 'form[data-pow-action]' ? [form] : []),
+  querySelectorAll: (sel) => {
+    if (sel === 'form[data-pow-action]') return form.getAttribute('data-pow-action') !== null ? [form] : [];
+    if (formsCfg && sel === formsCfg[0].selector) return [form];
+    return [];
+  },
   createElement: (t) => new El(t),
   head,
   addEventListener: () => {},
 };
 let workerUsed = 0;
+const workerUrls = [];
 class FakeWorker {
   constructor(url) {
     if (mode === 'fallback') throw new Error('Workers unavailable');
-    this.url = url; workerUsed++;
+    this.url = url; workerUsed++; workerUrls.push(url);
   }
   postMessage(msg) {
     setTimeout(() => {
@@ -64,6 +73,7 @@ class FakeWorker {
   }
   terminate() {}
 }
+if (formsCfg) window.PowActionForms = formsCfg;
 const sandbox = {
   document, window, URLSearchParams, setTimeout, console,
   Worker: FakeWorker,
@@ -82,9 +92,10 @@ const t0 = Date.now();
       handlers.submit({ preventDefault: () => { prevented2 = true; } });
     }
     console.log(JSON.stringify({
-      prevented, prevented2, submits, lastSubmitter, workerUsed,
+      prevented, prevented2, submits, lastSubmitter, workerUsed, workerUrls,
       token: form.elements.pow_token.value, counter: form.elements.pow_counter.value,
       action: form.elements.pow_action ? form.elements.pow_action.value : null,
+      formAttrs: form.attrs,
       fetched, status: status.textContent,
     }));
     return;

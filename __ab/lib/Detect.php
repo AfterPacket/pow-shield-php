@@ -317,8 +317,13 @@ final class PowBeacon
         return PowToken::issue('bcn', ['b' => 1], 7200, null, $bucket);
     }
 
+    /** URL of the beacon image.  AB_BEACON_URL may contain a {token} placeholder (WordPress: admin-ajax); default /__ab/beacon.php?t=. */
     public static function url(): string
     {
+        $tpl = PowConfig::get('AB_BEACON_URL');
+        if ($tpl !== '' && strpos($tpl, '{token}') !== false) {
+            return str_replace('{token}', self::token(), $tpl);
+        }
         return PowChallenge::base() . '/beacon.php?t=' . self::token();
     }
 

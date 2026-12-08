@@ -54,6 +54,19 @@ final class PowChallenge
         return $ctx;
     }
 
+    /** Accepts a same-site absolute path or an http(s) URL without control characters; null otherwise. */
+    private static function cleanUrl(string $u): ?string
+    {
+        $u = trim($u);
+        if ($u === '' || preg_match('/[\x00-\x20\x7F\\\\"\'<>]/', $u)) {
+            return null;
+        }
+        if ($u[0] === '/' && strncmp($u, '//', 2) !== 0) {
+            return $u;
+        }
+        return preg_match('#^https?://[A-Za-z0-9.-]+(:\d{1,5})?(/[^\s]*)?$#D', $u) === 1 ? $u : null;
+    }
+
     public static function issueToken(PowRequest $r, int $bits, int $ttl, int $tier, ?string $pcid, int $pt): string
     {
         $claims = [
@@ -140,6 +153,17 @@ final class PowChallenge
         [$headline, $subtext] = PowRisk::messageForTier($tier);
         $nonce = base64_encode(random_bytes(16));
         $base = self::base();
+        // Where the page posts its solution and loads the worker from.  Defaults to the /__ab endpoints; embedders (the
+        // WordPress plugin) point these at their own URLs with AB_VERIFY_URL / AB_SOLVER_URL.
+        $verifyUrl = self::cleanUrl(PowConfig::get('AB_VERIFY_URL')) ?? $base . '/pow-verify.php';
+        $solverUrl = self::cleanUrl(PowConfig::get('AB_SOLVER_URL')) ?? $base . '/solver.js';
+        // extra origins allowed for images / fetch (e.g. wp-content on another host name): AB_CSP_ORIGINS="https://cdn.example.com https://www.example.com"
+        $origins = '';
+        foreach (PowConfig::list('AB_CSP_ORIGINS') as $o) {
+            if (preg_match('#^https?://[A-Za-z0-9.-]+(:\d{1,5})?$#D', $o)) {
+                $origins .= ' ' . $o;
+            }
+        }
 
         $status = PowConfig::int('AB_CHALLENGE_STATUS', 200, 200, 599);
         if (!headers_sent()) {
@@ -148,6 +172,10 @@ final class PowChallenge
             header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
             header('Pragma: no-cache');
             header('Expires: 0');
+            header('CDN-Cache-Control: no-store');                 // CDN edge caches (Cloudflare, Fastly, ...)
+            header('Cloudflare-CDN-Cache-Control: no-store');
+            header('Surrogate-Control: no-store');                 // generic CDN / Varnish
+            header('Vary: Cookie');                                // the response depends on the pass cookie
             header('X-Content-Type-Options: nosniff');
             header('X-Frame-Options: DENY');
             header('X-Robots-Tag: noindex, nofollow, noarchive');
@@ -155,14 +183,14 @@ final class PowChallenge
             header('Permissions-Policy: geolocation=(), microphone=(), camera=()');
             header(
                 "Content-Security-Policy: default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; "
-                . "img-src 'self' data:; style-src 'nonce-$nonce'; script-src 'nonce-$nonce'; worker-src 'self'; connect-src 'self'"
+                . "img-src 'self' data:$origins; style-src 'nonce-$nonce'; script-src 'nonce-$nonce'; worker-src 'self'; connect-src 'self'$origins"
             );
         }
 
         $vars = [
             'headline' => $headline, 'subtext' => $subtext, 'bits' => $bits, 'ttl' => $ttl,
             'isMobile' => $isMobile, 'isPrivacy' => $isPrivacy, 'token' => $token, 'target' => $target,
-            'debug' => $debug, 'nonce' => $nonce, 'base' => $base,
+            'debug' => $debug, 'nonce' => $nonce, 'base' => $base, 'verifyUrl' => $verifyUrl, 'solverUrl' => $solverUrl,
             'memeSrc' => PowConfig::get('AB_MEME_SRC', '/assets/img/clank.jpg'),
             'footerGif' => PowConfig::get('AB_FOOTER_GIF', '/assets/img/ahah.gif'),
             'css' => (string)@file_get_contents(__DIR__ . '/challenge.css.txt'),

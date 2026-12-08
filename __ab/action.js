@@ -19,6 +19,9 @@
 
   var script = document.currentScript;
   var BASE = (script && script.getAttribute('data-base')) || '/__ab';
+  // Embedders (WordPress) point these at their own URLs instead of <base>/action.php and <base>/solver.js
+  var ENDPOINT = (script && script.getAttribute('data-endpoint')) || (BASE + '/action.php');
+  var SOLVER = (script && script.getAttribute('data-solver')) || (BASE + '/solver.js');
   var ACCOUNT_FIELDS = ['username', 'user_login', 'log', 'user', 'login', 'email', 'user_email'];
 
   function field(form, name) {
@@ -71,7 +74,7 @@
     var body = new URLSearchParams();
     body.set('action', action);
     if (account) body.set('acct', account);
-    return fetch(BASE + '/action.php', {
+    return fetch(ENDPOINT, {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'Accept': 'application/json' },
       body: body,
@@ -86,7 +89,7 @@
   function solveWithWorker(ch, onProgress) {
     return new Promise(function (resolve, reject) {
       var w;
-      try { w = new Worker(BASE + '/solver.js'); } catch (e) { reject(e); return; }
+      try { w = new Worker(SOLVER); } catch (e) { reject(e); return; }
       w.onmessage = function (ev) {
         var d = ev.data || {};
         if (d.type === 'progress') { if (onProgress) onProgress(d.counter); }
@@ -102,7 +105,7 @@
     return new Promise(function (resolve, reject) {
       if (window.PowSolver) { resolve(window.PowSolver); return; }
       var s = document.createElement('script');
-      s.src = BASE + '/solver.js';
+      s.src = SOLVER;
       s.onload = function () { window.PowSolver ? resolve(window.PowSolver) : reject(new Error('no-solver')); };
       s.onerror = function () { reject(new Error('solver-load')); };
       document.head.appendChild(s);
@@ -165,6 +168,16 @@
   }
 
   function init() {
+    // forms that cannot carry data-* attributes (WordPress core login/registration/comment forms) are listed by the
+    // embedder:  window.PowActionForms = [{selector:'#loginform', action:'login', account:'user_login'}, ...]
+    var cfg = window.PowActionForms || [];
+    for (var c = 0; c < cfg.length; c++) {
+      var found = document.querySelectorAll(cfg[c].selector);
+      for (var k = 0; k < found.length; k++) {
+        found[k].setAttribute('data-pow-action', cfg[c].action);
+        if (cfg[c].account) found[k].setAttribute('data-pow-account', cfg[c].account);
+      }
+    }
     var forms = document.querySelectorAll('form[data-pow-action]');
     for (var i = 0; i < forms.length; i++) attach(forms[i]);
   }

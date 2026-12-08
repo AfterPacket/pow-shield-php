@@ -39,6 +39,18 @@ Check a deployment with `php scripts/ab-cli.php --env-file <your env file> check
 | `AB_PENALTY_TTL` | `3600` | risk penalty on the offender's network prefix after a revocation |
 | `AB_TRUST_TTL` | `3600` | credit keyed by cookie id after a solve (never by IP) |
 
+## Embedding (used by the WordPress plugin, available to any application)
+
+| Variable | Default | Meaning |
+|----------|---------|---------|
+| `AB_VERIFY_URL` / `AB_SOLVER_URL` | `<base>/pow-verify.php` / `<base>/solver.js` | where the challenge page posts its solution / loads the worker from (same-site path or http(s) URL; anything else is ignored) |
+| `AB_CSP_ORIGINS` | none | extra `scheme://host[:port]` origins added to `img-src` and `connect-src` of the challenge page (e.g. assets on another host name) |
+| `AB_COOKIE_DOMAIN` | host-only | `Domain` of the pass cookie (`.example.com` = valid for www and non-www) |
+| `AB_BEACON_URL` | `<base>/beacon.php?t={token}` | beacon URL template with a `{token}` placeholder |
+
+PHP embedders can also call `PowConfig::resolver(fn(string $name): ?string => ...)` (last-resort config source), `PowVersion::setProduct($name, $version)` (the version shown on the challenge
+page) and `PowVerify::handle($request, $post)` (the transport-independent verification core behind `pow-verify.php`).
+
 ## Difficulty
 
 | Variable | Default | Meaning |

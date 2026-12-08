@@ -14,10 +14,26 @@ final class PowVersion
     public const NAME = 'pow-shield-php';
     public const TOKEN_FORMAT = 3;
 
+    /** @var array{name:string,version:string}|null embedder's own product name/version (e.g. the WordPress plugin) */
+    private static ?array $product = null;
+
+    /** An embedding product shows ITS version on the challenge page instead of the library's. */
+    public static function setProduct(string $name, string $version): void
+    {
+        self::$product = ['name' => $name, 'version' => $version];
+    }
+
+    public static function clearProduct(): void
+    {
+        self::$product = null;
+    }
+
     /** "PoW Shield v3.0.0-dev" */
     public static function label(): string
     {
-        return 'PoW Shield v' . self::VERSION;
+        return self::$product !== null
+            ? self::$product['name'] . ' v' . self::$product['version']
+            : 'PoW Shield v' . self::VERSION;
     }
 
     /** Whether the version may be shown to visitors on the challenge page (AB_SHOW_VERSION, default on). */
