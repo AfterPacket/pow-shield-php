@@ -1,0 +1,28 @@
+# /etc/nginx/conf.d/ab_pow.conf     (http {} context - nginx loads conf.d/*.conf inside http {})
+#
+# pow-shield-php for nginx + php-fpm.
+#   * The AUTHORITATIVE check is __ab/gate.php (auto_prepend_file, see snippets/ab_pow_php.conf):
+#     it verifies the HMAC pass cookie on every PHP request, every method.
+#   * Everything in this file is a CHEAP PRE-FILTER / edge rate limit, the nginx equivalent of the
+#     Apache RewriteCond + ModSecurity rules.  Never rely on a regex for security.
+
+# ---- 1. cookie SHAPE pre-filter ------------------------------------------------------------------
+# abp=v3.<b64url>.<b64url>   (v2 still matches so a rollback does not loop; the gate rejects v2)
+map $http_cookie $ab_has_pass {
+    default 0;
+    "~(?:^|;\s*)abp=v[23]\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+(?:;|$)" 1;
+}
+
+# only GET/HEAD navigations are answered by the pre-filter; the PHP gate also refuses POST/PUT/...
+map "$request_method:$ab_has_pass" $ab_need_challenge {
+    default          0;
+    "~^(?:GET|HEAD):0$" 1;
+}
+
+# ---- 2. rate limits for the PoW endpoints (per REAL client address) ------------------------------
+# $binary_remote_addr is the address restored by ngx_http_realip_module when you include
+# cloudflare-realip.conf, otherwise the TCP peer.  Same policy as modsecurity/ab_pow_ratelimit.conf:
+#   pow.php 60/min, pow-verify.php 15/min
+limit_req_zone $binary_remote_addr zone=ab_pow:10m        rate=60r/m;
+limit_req_zone $binary_remote_addr zone=ab_pow_verify:10m rate=15r/m;
+limit_req_zone $binary_remote_addr zone=ab_pow_misc:10m   rate=120r/m;

@@ -1,6 +1,7 @@
 # Installation Guide
 
-Complete guide for installing pow-shield-php on your server.
+Complete guide for installing pow-shield-php on your server - **Apache or nginx** (both are supported; the security logic is
+the PHP gate `__ab/gate.php`, see `docs/ARCHITECTURE.md`).
 
 ---
 
@@ -38,11 +39,12 @@ Follow the interactive prompts and you're done! 🎉
 
 ### Software (Auto-installed)
 The installer will automatically install:
-- Apache 2.4+
-- PHP 8+
+- **Apache 2.4+** (with `libapache2-mod-php`) **or nginx + php-fpm** - choose with `--server apache|nginx` (auto-detected otherwise)
+- PHP 8+ (8.0 or newer)
 - OpenSSL
-- ModSecurity (optional)
+- ModSecurity (optional, Apache only; nginx uses `limit_req`)
 - Certbot (if using Let's Encrypt)
+- APCu (optional but recommended: atomic shared state; otherwise a bounded flock file store is used)
 
 ---
 
@@ -125,7 +127,8 @@ sudo ./install.sh \
 | `-k, --key PATH` | SSL key path | `-k /path/to/key.pem` |
 | `-l, --letsencrypt EMAIL` | Use Let's Encrypt | `-l admin@example.com` |
 | `-e, --enable` | Enable site after install | `-e` |
-| `-s, --skip-modsec` | Skip ModSecurity | `-s` |
+| `-s, --skip-modsec` | Skip ModSecurity (Apache only) | `-s` |
+| `--server apache\|nginx` | Web server to configure | `--server nginx` |
 | `-n, --non-interactive` | No prompts | `-n` |
 | `-h, --help` | Show help | `-h` |
 
@@ -238,10 +241,10 @@ sudo systemctl reload apache2
 ## 🔄 Secret Management
 
 The installer automatically:
-1. Creates `/etc/apache2/pow.env` with secure permissions (600)
-2. Generates a 64-character random secret
-3. Installs rotation script at `/usr/local/sbin/rotate-pow-secret.sh`
-4. Sets up systemd timer for hourly rotation
+1. Creates `/etc/apache2/pow.env` (Apache, `SetEnv`) or `/etc/nginx/ab_pow_secret.conf` (nginx, `fastcgi_param`) with permissions 600
+2. Generates a 512-bit random secret (pow-shield refuses anything under 256 bits)
+3. Installs rotation script at `/usr/local/sbin/rotate-pow-secret.sh` (handles both servers)
+4. Sets up a systemd timer for **daily** rotation (the previous secret stays valid for one rotation; keep the interval >= `AB_COOKIE_TTL`, default 6 h)
 
 ### Manual Secret Rotation
 
@@ -317,11 +320,13 @@ You should see `429 Too Many Requests` after ~60 requests.
 
 ### Change PoW Difficulty
 
-Edit `/var/www/html/__ab/pow.php`:
+Difficulty is configuration, not code.  Set (Apache `SetEnv`, nginx `fastcgi_param`):
 
-```php
-$DIFFICULTY = 18; // Increase for harder challenges (default: 16-18)
 ```
+AB_BITS_T0=18  AB_BITS_T1=20  AB_BITS_T2=22  AB_BITS_T3=24     # leading zero bits per risk tier, hard cap 24
+```
+
+All settings are listed in `docs/CONFIG.md`.
 
 ### Customize Challenge Page
 
@@ -334,7 +339,8 @@ $TITLE = 'Your Custom Title';
 
 ### Adjust Rate Limits
 
-Edit `/etc/modsecurity/ab_pow_ratelimit.conf`:
+Apache: edit `/etc/modsecurity/ab_pow_ratelimit.conf`; nginx: edit the `limit_req_zone` lines in `/etc/nginx/conf.d/ab_pow.conf`.  In-PHP limits:
+`AB_CID_RATE` (per pass cookie), `AB_VERIFY_RATE` (per IP on `pow-verify.php`).  The Apache example:
 
 ```apache
 # Change from 60 requests per minute to 100
@@ -343,12 +349,15 @@ SecAction "id:909001,phase:1,pass,initcol:ip=%{REMOTE_ADDR},setvar:ip.pow_reques
 
 ### Skip Paths from PoW
 
-Edit `/etc/apache2/sites-available/example.com.conf`:
+The gate decides, so the exclusion goes into the gate configuration (path prefixes, matched on whole segments of the canonical path;
+the query string is never inspected):
 
-```apache
-# Skip /api endpoint
-RewriteCond %{REQUEST_URI} !^/api/
 ```
+AB_EXCLUDE_PATHS=/api/callback,/webhooks,/.well-known/acme-challenge
+```
+
+(The web-server pre-filter in the vhost has its own skip rules for `/status/` and static files.  Note: the gate also covers POST/PUT/DELETE, so
+webhooks must be excluded.)
 
 ---
 

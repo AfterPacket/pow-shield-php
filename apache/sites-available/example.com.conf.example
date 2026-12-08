@@ -1,17 +1,20 @@
 # ==============================
-# MINIMAL EXAMPLE.COM VHOSTS
-# ONLY:
-#  - PoW gate (cookie "abp") via /__ab/pow.php + /__ab/pow-verify.php
-#  - GitHub API reverse proxy + disk cache at /api/github/users/<user>/repos
-#  - Optional rate-limit ONLY /__ab/* (include)
-#  - Skip /status/ entirely
-#  - Skip static assets
-#  - Cloudflare-safe (does NOT block CF)
+# EXAMPLE.COM VHOSTS  (Apache 2.4 + PHP)
 #
-# NOTES:
-#  - cookie format expected here is the 4-part format:
-#      abp=ts.exp.uaHash.sig
-#    If you switch to "v2.<payload>.<sig>", change the cookie regex below.
+# pow-shield v3 architecture
+#   * AUTHORITATIVE gate:  /__ab/gate.php, loaded with auto_prepend_file, fully
+#     verifies the HMAC pass cookie (abp = "v3.<payload>.<mac>") on EVERY PHP
+#     request, all methods (GET, POST, PUT, ...).  See docs/ARCHITECTURE.md.
+#   * The RewriteCond below is only a CHEAP PRE-FILTER: it checks the *shape* of
+#     the cookie so that static files (PDFs, downloads, ...) and PHP are not
+#     reached without a cookie.  A forged cookie passes the pre-filter and is
+#     rejected by the gate.  Never rely on the regex for security.
+#   * Cloudflare-safe (does NOT block CF); skips /status/ and static assets.
+#
+# Required PHP setting (pick ONE; php-fpm users cannot use php_value in a vhost):
+#   php-fpm pool  : php_admin_value[auto_prepend_file] = /var/www/example.com/public/__ab/gate.php
+#   mod_php       : php_value auto_prepend_file /var/www/example.com/public/__ab/gate.php   (see below)
+#   .user.ini     : auto_prepend_file = /var/www/example.com/public/__ab/gate.php
 # ==============================
 
 
@@ -87,6 +90,16 @@
     SetHandler "proxy:unix:/run/php/php-fpm-example.sock|fcgi://localhost/"
   </FilesMatch>
 
+  # ---- mod_php alternative: load the gate for every PHP request ----
+  # <IfModule mod_php.c>
+  #   php_value auto_prepend_file /var/www/example.com/public/__ab/gate.php
+  # </IfModule>
+
+  # ---- never serve the library / extension code of the gate over HTTP ----
+  <LocationMatch "^/__ab/((lib|ext)(/|$)|gate\.php$|pow_tier\.php$)">
+    Require all denied
+  </LocationMatch>
+
   <Directory /var/www/example.com/public>
     Options -Indexes +SymLinksIfOwnerMatch
     AllowOverride All
@@ -145,37 +158,45 @@
   </Location>
 
   # ============================
-  # PoW Gate (Option 2: internal PT)
-  # URL stays clean (user sees /, not /__ab/pow.php)
+  # PoW pre-filter (URL stays clean: the user sees /, not /__ab/pow.php)
+  # The PHP gate (auto_prepend_file) is the real enforcement point.
   # ============================
   RewriteEngine On
 
+  # NOTE: in <VirtualHost> context the RewriteRule pattern is matched against the path WITH its
+  # leading slash ("/status/..."), unlike .htaccess.  The previous examples used "^status/" and
+  # "^__ab/", which can never match here, so the intended skips silently did nothing (finding F12).
+
   # 0) Skip /status/ entirely (no PoW)
-  RewriteRule ^status/ - [L]
+  RewriteRule ^/status(/|$) - [L]
 
-  
   # 1) Skip the anti-bot endpoints themselves (prevents loops)
-  RewriteRule ^__ab/ - [L]
+  RewriteRule ^/__ab/ - [L]
 
-  # 2) Only gate GET/HEAD (never gate POST; verify must work)
+  # 2) Pre-filter GET/HEAD only.  POST/PUT/DELETE are NOT skipped by the gate: the PHP gate
+  #    refuses them with 403 unless the pass cookie verifies (this closes the old
+  #    "POST bypasses PoW" hole that scanners such as sqlmap exploited).
   RewriteCond %{REQUEST_METHOD} !^(GET|HEAD)$ [NC]
   RewriteRule ^ - [L]
 
-  # 3) Skip common static assets
+  # 3) Skip static assets - but ONLY if the file really exists on disk.  A request for a
+  #    non-existent "/x/wp-login.php.jpg" is not an asset: it falls through to the app/gate.
+  #    (%{REQUEST_FILENAME} is just the URL in vhost context, so test DOCUMENT_ROOT + URI instead)
+  RewriteCond %{DOCUMENT_ROOT}%{REQUEST_URI} -f
   RewriteRule \.(?:css|js|png|jpg|jpeg|gif|webp|svg|ico|woff2?|ttf|map)$ - [L,NC]
 
-  # 4) If missing PoW pass cookie, internally serve challenge while keeping original URL
-  # Expect abp=ts.exp.uaHash.sig
-  RewriteCond %{HTTP:Cookie} !(^|;\s*)abp=\d+\.\d+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+(;|$) [NC]
+  # 4) No pass cookie of the right SHAPE => serve the challenge page (cheap pre-filter only!).
+  #    v3 cookies look like  abp=v3.<b64url>.<b64url>   (v2 accepted so a rollback does not loop)
+  RewriteCond %{HTTP:Cookie} !(^|;\s*)abp=v[23]\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+(;|$) [NC]
   RewriteRule ^ /__ab/pow.php?next=%{REQUEST_URI}&qs=%{QUERY_STRING} [PT,L,NE]
 
 </VirtualHost>
 
 
 # --------------------------------------------
-# If you later switch to v2 cookie format:
-#   abp=v2.<payload>.<sig>
-# Replace the cookie condition with:
-#
-# RewriteCond %{HTTP:Cookie} !(^|;\s*)abp=v2\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+(;|$) [NC]
+# Cookie format history
+#   v1 (old install.sh): abp=ts.exp.uaHash.sig            <- regex above no longer accepts it
+#   v2                 : abp=v2.<payload>.<sig>            <- still passes the pre-filter, REJECTED by the gate
+#   v3 (current)       : abp=v3.<payload>.<sig>            <- HKDF sub-keys, typ tag, cid, ipb, alg
+# The gate rejects v1/v2 cookies and the visitor simply solves one new challenge.
 # --------------------------------------------

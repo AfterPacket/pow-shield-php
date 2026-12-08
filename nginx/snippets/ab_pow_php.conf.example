@@ -1,0 +1,27 @@
+# /etc/nginx/snippets/ab_pow_php.conf
+# Included from EVERY location that hands a request to php-fpm (see the vhost example).
+#
+# PHP_VALUE is how nginx sets php.ini values per request for php-fpm.  If you already use
+# PHP_VALUE elsewhere, merge the entries separated by "\n" (only the last fastcgi_param wins).
+# Alternative without PHP_VALUE: php-fpm pool  php_admin_value[auto_prepend_file] = <path>/__ab/gate.php
+# or a .user.ini next to the front controller.
+
+fastcgi_pass unix:/run/php/php-fpm-example.sock;
+include      fastcgi_params;
+fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;
+fastcgi_param HTTP_PROXY "";                       # httpoxy
+
+# ---- the authoritative gate -------------------------------------------------------------------
+fastcgi_param PHP_VALUE "auto_prepend_file=/var/www/example.com/public/__ab/gate.php";
+
+# ---- secret (root-only file written by rotate-pow-secret.sh) ----------------------------------
+include /etc/nginx/ab_pow_secret.conf;
+
+# ---- non-secret settings: see docs/CONFIG.md for the full list --------------------------------
+# Real client address: nginx realip (cloudflare-realip.conf) already put it into REMOTE_ADDR, so
+# nothing else is needed.  Without the realip module you can let the gate do it instead:
+#   fastcgi_param AB_TRUSTED_PROXIES  "173.245.48.0/20,103.21.244.0/22,...";
+#   fastcgi_param AB_REALIP_HEADER    "CF-Connecting-IP";
+# Paths that must stay reachable without a pass (segment match on the canonical path, no query):
+# fastcgi_param AB_EXCLUDE_PATHS   "/status,/.well-known/acme-challenge";
+# fastcgi_param AB_STATE_DIR       "/var/lib/ab_pow";           # writable by the php-fpm user, mode 0700

@@ -1,0 +1,115 @@
+# ==============================================================================================
+# EXAMPLE.COM  -  nginx + php-fpm   (the nginx counterpart of apache/sites-available/example.com.conf.example)
+#
+# pow-shield v3 architecture
+#   * AUTHORITATIVE gate: /__ab/gate.php, loaded with auto_prepend_file (snippets/ab_pow_php.conf),
+#     fully verifies the HMAC pass cookie (abp = "v3.<payload>.<mac>") on EVERY PHP request, all methods.
+#   * The `if ($ab_need_challenge)` below is a CHEAP PRE-FILTER on the cookie SHAPE (map in
+#     conf.d/ab_pow.conf).  It only saves PHP work and protects non-PHP files (downloads, PDFs).
+#   * Cloudflare-safe, skips static assets, never touches /.well-known (ACME).
+#
+# Install:
+#   cp nginx/conf.d/ab_pow.conf.example               /etc/nginx/conf.d/ab_pow.conf
+#   cp nginx/conf.d/cloudflare-realip.conf.example    /etc/nginx/conf.d/cloudflare-realip.conf   # if behind Cloudflare
+#   cp nginx/snippets/ab_pow_php.conf.example         /etc/nginx/snippets/ab_pow_php.conf
+#   install -m 0600 nginx/ab_pow_secret.conf.example  /etc/nginx/ab_pow_secret.conf   # then: scripts/rotate-pow-secret.sh
+#   cp nginx/sites-available/example.com.conf.example /etc/nginx/sites-available/example.com.conf
+#   ln -s ../sites-available/example.com.conf /etc/nginx/sites-enabled/ && nginx -t && systemctl reload nginx
+# ==============================================================================================
+
+server {
+    listen 80;
+    listen [::]:80;
+    server_name example.com www.example.com;
+
+    # ACME http-01
+    location ^~ /.well-known/acme-challenge/ {
+        root /var/www/example.com/public;
+        try_files $uri =404;
+    }
+
+    # Straight to HTTPS (never run PoW on http: the Secure cookie would not be sent back)
+    location / {
+        return 301 https://$host$request_uri;
+    }
+}
+
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    http2 on;                      # nginx >= 1.25.1.  Older nginx: use "listen 443 ssl http2;" instead
+    server_name example.com www.example.com;
+
+    root  /var/www/example.com/public;
+    index index.php index.html;
+
+    ssl_certificate     /etc/ssl/example.com/fullchain.pem;
+    ssl_certificate_key /etc/ssl/example.com/privkey.pem;
+    ssl_protocols       TLSv1.2 TLSv1.3;
+    # Hybrid post-quantum key exchange (OpenSSL >= 3.5): see docs/post-quantum-tls.md
+    # ssl_ecdh_curve X25519MLKEM768:X25519:prime256v1:secp384r1;
+
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header Referrer-Policy        "no-referrer" always;
+    add_header Permissions-Policy     "geolocation=(), microphone=(), camera=()" always;
+
+    # nginx matches locations against the DECODED, slash-merged, dot-segment-resolved URI ($uri),
+    # which is exactly the canonical form the PHP gate computes - the two views agree.
+
+    # ---- never serve the gate's library / extension code over HTTP -----------------------------
+    location ^~ /__ab/lib/ { return 404; }
+    location ^~ /__ab/ext/ { return 404; }
+
+    # ---- PoW endpoints: own edge rate limit, never cached ------------------------------------
+    location = /__ab/pow.php {
+        limit_req zone=ab_pow burst=20 nodelay;
+        limit_req_status 429;
+        include snippets/ab_pow_php.conf;
+    }
+    location = /__ab/pow-verify.php {
+        limit_req zone=ab_pow_verify burst=5 nodelay;
+        limit_req_status 429;
+        include snippets/ab_pow_php.conf;
+    }
+    location = /__ab/beacon.php   { limit_req zone=ab_pow_misc burst=60 nodelay; limit_req_status 429; include snippets/ab_pow_php.conf; }
+    location = /__ab/action.php   { limit_req zone=ab_pow_misc burst=30 nodelay; limit_req_status 429; include snippets/ab_pow_php.conf; }
+    location = /__ab/honeypot.php { include snippets/ab_pow_php.conf; }
+    # solver.js / action.js (static, public).  `^~` stops nginx from looking at regex locations, so
+    # the nested rule is what keeps gate.php / pow_tier.php (include-only files) from being served
+    # as plain-text source.
+    location ^~ /__ab/ {
+        location ~ \.php$ { return 404; }
+        add_header Cache-Control "public, max-age=3600";
+        try_files $uri =404;
+    }
+
+    # ---- static assets: ONLY existing files.  A request for a non-existent "/x/wp-login.php.jpg" is
+    # answered 404 here and never reaches PHP.  Real file => served; no pass needed for assets.
+    location ~* \.(?:css|js|png|jpg|jpeg|gif|webp|svg|ico|woff2?|ttf|map)$ {
+        try_files $uri =404;
+        expires 7d;
+    }
+
+    # ---- PHP ---------------------------------------------------------------------------------
+    location ~ \.php$ {
+        try_files $uri =404;                 # never run PHP for a path that is not a real file (PATH_INFO tricks)
+        include snippets/ab_pow_php.conf;
+    }
+
+    # ---- the site ----------------------------------------------------------------------------
+    location / {
+        # cheap pre-filter (optional): GET/HEAD without a pass cookie of the right SHAPE gets the
+        # challenge page.  With the gate loaded the original URI is preserved ($request_uri), so
+        # the visitor lands on the page they asked for after solving.
+        if ($ab_need_challenge) {
+            rewrite ^ /__ab/pow.php last;
+        }
+        try_files $uri $uri/ /index.php?$query_string;
+    }
+
+    # Paths that must NOT need a pass (status panel, webhooks ...).  Add the same prefix to
+    # AB_EXCLUDE_PATHS in snippets/ab_pow_php.conf, otherwise the PHP gate still guards it.
+    location ^~ /status/ {
+        try_files $uri $uri/ /index.php?$query_string;
+    }
+}

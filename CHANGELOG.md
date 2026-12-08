@@ -1,0 +1,46 @@
+# Changelog
+
+All notable changes to pow-shield-php.  Format: [Keep a Changelog](https://keepachangelog.com/).  No version is tagged or released from the
+`dev` branch; entries are grouped by work item until a maintainer cuts a release.
+
+## [Unreleased] - 3.0.0 (branch `dev`)
+
+### Item 1 - Foundation (findings F1-F15, see `docs/SECURITY-FINDINGS.md`)
+
+#### Added
+- **Authoritative gate** `__ab/gate.php` (load with `auto_prepend_file`): verifies the HMAC pass cookie on every PHP request, all HTTP methods.
+  Web-server rules are now a documented cookie-shape *pre-filter* only.
+- **nginx support**: `nginx/` examples (vhost, http-context pre-filter map + `limit_req` zones, Cloudflare realip, PHP snippet, secret include),
+  `install.sh --server nginx`, `docs/nginx.md`.  The gate is server-agnostic PHP.
+- **Token/cookie format v3** (`v3.<payload>.<mac>`): `alg` field with allowlist, `typ` tag (`chal|pass|act|bcn`), `kid`, 128-bit `cid` and `jti`.
+  HMAC-SHA-256 with **HKDF-SHA-256 sub-keys** per purpose; no asymmetric crypto.  `PowSigner` interface (ML-DSA-65 can be plugged in via `__ab/ext/`,
+  not implemented, no dependency) and `PowHash` interface (SHA-256 today).
+- Single-use challenge tokens (`jti` consumed atomically), challenge and cookie bound to the client's **IP prefix** (/24, /56, configurable) and UA.
+- Per-cookie (`cid`) rate limit, server-side **revocation** denylist (`PowRevoke`), trust keyed by `cid` (1 h) instead of IP.
+- `PowStore` interface with atomic `add()`/`incr()`: APCu store and a bounded sharded `flock` file store (GC, hashed keys, owner/permission checks).
+- `PowPath` canonicaliser (path only, decode once, collapse slashes, dot segments, case-fold, segment-boundary matching); `AB_EXCLUDE_PATHS`.
+- Privacy-preserving JSONL decision log (`AB_LOG_*`): reason codes, IPs hashed with a **daily-rotating** HKDF/HMAC key, 7-day retention.
+- Trusted-proxy handling for the client address (`AB_TRUSTED_PROXIES[_FILE]`, `AB_REALIP_HEADER`).
+- Web Worker solver `__ab/solver.js` (synchronous SHA-256 with mid-state; falls back to WebCrypto).
+- `scripts/ab-cli.php` (`check`, `revoke`, `gc`, `config`), systemd timer example, `docs/` (architecture, config, migration/rollback, findings, PQ-TLS note).
+- Localhost-only test harness `tests/` (`php tests/run.php`).
+
+#### Changed
+- Secret must be >= 256 bits (`openssl rand -base64 48`); enforced in the gate, `pow.php` and `pow-verify.php` (fail closed).
+- `pow.php`: nonce-based CSP (no `unsafe-inline`), `JSON_HEX_*` embedding, no UA-based difficulty discount at tier >= 2, challenge text/a11y
+  (`role=status`, `aria-live`).  Global helper functions renamed/prefixed (`h()` etc. collided with host applications).
+- `pow_hits_bot_paths()` matches whole path segments.
+- ModSecurity rate limits key on `REMOTE_ADDR` (restored by `mod_remoteip`); `CF-Connecting-IP` only from Cloudflare ranges (optional rule).
+- Apache examples: v3 cookie pre-filter, leading-slash RewriteRule patterns, static skip only for existing files, `/__ab/lib` denied, `mod_php` gate line.
+- `install.sh`: deploys the whole `__ab/` tree, writes `.user.ini`, generates vhosts from one corrected pre-filter block, `--server apache|nginx`.
+- `rotate-pow-secret.sh.example` supports Apache and nginx; timer example is **daily** (was hourly).
+
+#### Fixed
+- F1 cookie shape-only check / no server-side verification; F2 no replay protection, no IP binding, no cookie id; F3 undefined `$valid_solution`
+  (failures counted on every request, trust never set, trust keyed by IP); F4 no domain separation / type tag; F5 unbounded, non-atomic state;
+  F6 spoofable `CF-Connecting-IP` in ModSecurity rules; F7-analogue substring path matching.
+- New: F8 open redirect via `/\host`; F9 UA-controlled difficulty discount; F10 POST/PUT/DELETE bypassed the gate; F11 reflected XSS in `pow.php`;
+  F12 never-matching vhost `RewriteRule ^status/ ^__ab/`; F13 installer vhost redirect loop and `!abp=` substring check; F14 hourly rotation vs 6 h cookies; F15 global name collisions.
+
+#### Migration / rollback
+See `docs/MIGRATION.md`.  v1/v2 cookies are rejected (visitors solve once).  Roll back with `AB_GATE_MODE=monitor|off` or by removing `auto_prepend_file`.

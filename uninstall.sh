@@ -24,6 +24,7 @@ REMOVE_VHOSTS="yes"
 REMOVE_ENDPOINTS="yes"
 REMOVE_SYSTEMD="yes"
 REMOVE_DEFAULT_VHOST="no"
+SERVER_KIND="apache"       # apache | nginx
 INTERACTIVE=1
 FORCE=0
 
@@ -64,6 +65,7 @@ OPTIONS:
     -w, --webroot PATH          Web root directory path
     -m, --remove-modsec         Also remove ModSecurity rules
     -k, --keep-secret           Keep the PoW secret file
+    --server apache|nginx       Web server the installation used (default: apache)
     --default-vhost             Restore default Apache vhost
     -f, --force                 Force removal without prompts
     -n, --non-interactive       Run without prompts
@@ -117,6 +119,10 @@ parse_args() {
             --default-vhost)
                 REMOVE_DEFAULT_VHOST="yes"
                 shift
+                ;;
+            --server)
+                SERVER_KIND="$2"
+                shift 2
                 ;;
             -f|--force)
                 FORCE=1
@@ -551,11 +557,75 @@ show_completion() {
     echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 }
 
+# ---------------------------------------------------------------------------------------------
+# nginx
+# ---------------------------------------------------------------------------------------------
+remove_user_ini() {
+    local f="$WEBROOT/.user.ini"
+    if [[ -f "$f" ]] && grep -q "__ab/gate.php" "$f"; then
+        cp "$f" "$f.removed.$(date +%Y%m%d_%H%M%S)"
+        sed -i '/pow-shield-php authoritative gate/d;/__ab\/gate\.php/d' "$f"
+        [[ -s "$f" ]] || rm -f "$f"
+        log_success "Removed the gate line from $f"
+    fi
+}
+
+remove_nginx_config() {
+    log_info "Removing pow-shield nginx configuration..."
+    local f
+    for f in /etc/nginx/conf.d/ab_pow.conf /etc/nginx/snippets/ab_pow_php.conf; do
+        if [[ -f "$f" ]]; then
+            mv "$f" "$f.removed.$(date +%Y%m%d_%H%M%S)"
+            log_success "Backed up and removed: $f"
+        fi
+    done
+    if [[ -n "$DOMAIN" ]]; then
+        for f in "/etc/nginx/sites-enabled/$DOMAIN.conf" "/etc/nginx/sites-available/$DOMAIN.conf" "/etc/nginx/conf.d/$DOMAIN.conf"; do
+            if [[ -e "$f" ]]; then
+                if [[ -L "$f" ]]; then
+                    rm -f "$f"
+                else
+                    mv "$f" "$f.removed.$(date +%Y%m%d_%H%M%S)"
+                fi
+                log_success "Removed: $f"
+            fi
+        done
+    fi
+    if [[ "$REMOVE_SECRET" == "yes" ]] && [[ -f /etc/nginx/ab_pow_secret.conf ]]; then
+        mv /etc/nginx/ab_pow_secret.conf "/etc/nginx/ab_pow_secret.conf.removed.$(date +%Y%m%d_%H%M%S)"
+        log_success "Backed up and removed: /etc/nginx/ab_pow_secret.conf"
+    fi
+    log_warn "If other server blocks include snippets/ab_pow_php.conf or use \$ab_need_challenge, edit them before reloading nginx."
+}
+
+uninstall_nginx() {
+    if [[ -z "$WEBROOT" ]]; then
+        WEBROOT="/var/www/html"
+    fi
+    if [[ $INTERACTIVE -eq 1 ]]; then
+        read -p "Remove pow-shield from nginx (webroot: $WEBROOT${DOMAIN:+, domain: $DOMAIN})? (y/n) [n]: " go
+        [[ "$go" =~ ^[Yy]$ ]] || { log_info "Cancelled"; exit 0; }
+    fi
+    remove_nginx_config
+    remove_user_ini
+    remove_pow_endpoints
+    remove_systemd_rotation
+    if nginx -t 2>&1; then
+        systemctl reload nginx && log_success "nginx reloaded"
+    else
+        log_warn "nginx configuration has issues. Manual review recommended."
+    fi
+}
+
 # Main uninstallation flow
 main() {
     show_banner
     check_root
     parse_args "$@"
+    if [[ "$SERVER_KIND" == "nginx" ]]; then
+        uninstall_nginx
+        return
+    fi
     detect_config
     prompt_config
     show_uninstall_summary
@@ -565,6 +635,7 @@ main() {
     
     restore_default_vhost
     disable_and_remove_vhosts
+    if declare -f remove_user_ini > /dev/null; then remove_user_ini; fi
     remove_pow_endpoints
     remove_secret
     remove_systemd_rotation

@@ -4,19 +4,27 @@
 [![PHP 8+](https://img.shields.io/badge/php-8+-blue.svg)](https://www.php.net/)
 [![Apache 2.4+](https://img.shields.io/badge/apache-2.4+-red.svg)](https://httpd.apache.org/)
 
-A lightweight **Proof-of-Work (PoW)** gateway for PHP sites that reduces abusive traffic **without CAPTCHAs**.  
+A lightweight **Proof-of-Work (PoW)** gateway for PHP sites that reduces abusive traffic **without CAPTCHAs, third-party services or tracking**.  
 It issues a signed cookie (`abp`) after a browser completes a **SHA-256** work check, then allows normal access.
+Works with **Apache or nginx** (the security logic is PHP: `__ab/gate.php`, loaded with `auto_prepend_file`).
+
+> **v3 hardening (branch `dev`):** authoritative server-side cookie verification, single-use challenge tokens, IP-prefix binding,
+> per-cookie rate limits and revocation, HKDF sub-keys with `typ` tags, bounded atomic state.  See `docs/ARCHITECTURE.md`,
+> `docs/SECURITY-FINDINGS.md` and `CHANGELOG.md`.  Honest limits: a PoW gate raises the *cost* of automation; it cannot stop a
+> determined agent that drives a real browser (details in `docs/SECURITY-FINDINGS.md`).
 
 ## ✨ What's Included
 
 This repository includes:
 
-- ✅ PoW challenge page: `__ab/pow.php`
-- ✅ PoW verifier + signed cookie: `__ab/pow-verify.php`
-- ✅ ModSecurity rate limits for PoW endpoints: `modsecurity/ab_pow_ratelimit.conf`
-- ✅ Apache vhost examples (sanitized to `example.com`) with PoW "skip" rules + clean URL option
-- ✅ Cloudflare compatibility notes (cache bypass + real client IP restore)
-- ✅ Secret rotation script + systemd service/timer examples
+- ✅ **Authoritative gate** `__ab/gate.php` (verifies the HMAC pass cookie on every PHP request, all methods) + library `__ab/lib/`
+- ✅ PoW challenge page: `__ab/pow.php` (nonce-based CSP, Web Worker solver `__ab/solver.js`)
+- ✅ PoW verifier + signed cookie: `__ab/pow-verify.php` (single-use tokens, identity binding)
+- ✅ Apache vhost examples (sanitized to `example.com`) **and nginx** examples (`nginx/`), cookie-shape pre-filter + clean URLs
+- ✅ ModSecurity rate limits (Apache) / `limit_req` zones (nginx) for the PoW endpoints
+- ✅ Cloudflare compatibility notes (cache bypass + real client IP restore, trusted-proxy handling)
+- ✅ Secret rotation script (Apache and nginx) + systemd service/timer examples, operator CLI `scripts/ab-cli.php`
+- ✅ Test harness `tests/` (localhost only) and security audit notes `docs/SECURITY-FINDINGS.md`
 
 This repository intentionally excludes:
 
@@ -28,26 +36,21 @@ This repository intentionally excludes:
 
 ## 🔄 How it works (request flow)
 
-1. A client requests a protected URL and **does not** have cookie `abp`
-2. Apache rewrites/redirects them to:
-   ```
-   /__ab/pow.php?next=/original/path&qs=original=query
-   ```
-3. `pow.php` runs PoW in the browser:
-   - compute `sha256(TOKEN + "." + counter)` until it has enough leading zero bits
-4. Browser submits the solution to:
-   ```
-   /__ab/pow-verify.php
-   ```
+1. The web server (or the gate itself) sees a request **without a valid pass cookie** `abp`
+2. A **cheap pre-filter** (Apache `RewriteCond` / nginx `map`, shape check only) and, authoritatively, `__ab/gate.php` answer with the
+   challenge page; the URL stays the same.  Non-browser clients (curl, XHR, POST) get `403 {"error":"pow-required"}`
+3. `pow.php` runs the PoW in a Web Worker (fallback: WebCrypto):
+   - find `counter` such that `sha256(TOKEN + "." + counter)` has enough leading zero bits
+4. Browser submits the solution to `/__ab/pow-verify.php`
 5. Server verifies:
-   - token integrity (HMAC)
-   - user-agent binding (light)
+   - token HMAC, type (`typ=chal`), expiry
+   - **single use**: the token id (`jti`) is consumed atomically
+   - binding to the client's **network prefix** and User-Agent
    - PoW difficulty (leading zero bits)
-6. Server sets cookie:
-   - `abp=<signed value>` (Secure, HttpOnly, SameSite=Lax)
-7. Browser is redirected back to the original URL
+6. Server sets cookie `abp=v3.<payload>.<mac>` (Secure, HttpOnly, SameSite=Lax) with a random id, the IP-prefix tag and the tier
+7. On every later PHP request the **gate re-verifies the MAC**, the revocation list, the network binding and a per-cookie rate limit
 
-**Goal:** make abusive traffic expensive while normal visitors pass quickly.
+**Goal:** make abusive traffic expensive while normal visitors pass quickly.  Pre-filter regexes are optimisations, never the security boundary.
 
 ---
 
@@ -79,18 +82,19 @@ sudo ./install.sh
 If installing manually, you need:
 
 ### Origin
-- PHP **8+**
-- HTTPS (required for Secure cookie + WebCrypto)
-- Apache 2.4+
+- PHP **8.0+** (tested on 8.0 and 8.2)
+- HTTPS (required for the Secure cookie)
+- **Apache 2.4+** (mod_php or php-fpm) **or nginx + php-fpm**
 
 ### Optional / recommended
-- **ModSecurity** (Apache connector + CRS optional) for rate-limiting `/__ab/*`
-- If behind Cloudflare: Apache `mod_remoteip` configured to restore the **real client IP**
+- **APCu** (shared atomic state; otherwise a bounded flock file store is used)
+- **ModSecurity** (Apache) / `limit_req` (nginx) for rate-limiting `/__ab/*`
+- If behind Cloudflare: Apache `mod_remoteip` / nginx `realip` configured to restore the **real client IP** from Cloudflare ranges only
 
 ### Secret (required)
 - `AB_POW_SECRET` must be set in the environment
-- **Minimum:** 48 characters  
-- **Recommended:** 64+ characters
+- **Minimum: 256 bits** - `openssl rand -base64 48` or `openssl rand -hex 32`.  Shorter, repetitive or placeholder values are refused (fail closed)
+- Every entry point (gate, `pow.php`, `pow-verify.php`) enforces it
 
 ---
 
@@ -99,28 +103,24 @@ If installing manually, you need:
 ```
 pow-shield-php/
 ├─ __ab/
-│  ├─ pow.php
-│  └─ pow-verify.php
-├─ modsecurity/
-│  └─ ab_pow_ratelimit.conf
-├─ apache/
-│  └─ sites-available/
-│     ├─ example.com-redirect.conf.example
-│     └─ example.com.conf.example
-├─ scripts/
-│  └─ rotate-pow-secret.sh.example
-├─ systemd/
-│  ├─ rotate-pow-secret.service.example
-│  └─ rotate-pow-secret.timer.example
-├─ assets/img/
-│  ├─ README.md
-│  └─ .gitkeep
-├─ docs/
-│  ├─ cloudflare-notes.md
-│  ├─ installation-checklist.md
-│  └─ modsecurity-global-notes.md
-├─ install.sh              # 🆕 Automated installer
-├─ uninstall.sh            # 🆕 Automated uninstaller
+│  ├─ gate.php            # authoritative gate (auto_prepend_file)
+│  ├─ pow.php             # challenge page
+│  ├─ pow-verify.php      # verifies the PoW, issues the pass cookie
+│  ├─ pow_tier.php        # procedural wrappers (backwards compatible)
+│  ├─ solver.js           # Web Worker PoW solver
+│  ├─ lib/                # library (tokens, keys, store, path, net, risk, ...)
+│  └─ ext/                # optional extensions (e.g. an ML-DSA PowSigner)
+├─ apache/                # vhost, mod_remoteip, pow.env examples
+├─ nginx/                 # vhost, http-context pre-filter + rate limits, realip, snippets
+├─ modsecurity/           # Apache rate-limit rules
+├─ scripts/               # rotate-pow-secret.sh.example, update-cloudflare-ips.sh.example, ab-cli.php
+├─ systemd/               # rotation service + timer
+├─ tests/                 # localhost-only test harness (php tests/run.php)
+├─ assets/img/            # challenge page images
+├─ docs/                  # ARCHITECTURE, CONFIG, MIGRATION, SECURITY-FINDINGS, nginx, cloudflare, post-quantum TLS
+├─ CHANGELOG.md
+├─ install.sh             # automated installer (Apache or nginx)
+├─ uninstall.sh           # automated uninstaller
 └─ README.md
 ```
 
@@ -227,17 +227,29 @@ The uninstaller will:
 
 If you prefer manual installation:
 
-### 1) Deploy `/__ab/` endpoints
+### 1) Deploy `/__ab/` and load the gate
 
-Copy the following files into your site webroot:
-- `__ab/pow.php`
-- `__ab/pow-verify.php`
-
-They must resolve at:
+Copy the **whole** `__ab/` directory into your site webroot (not just `pow.php`): `gate.php`, `pow.php`, `pow-verify.php`, `pow_tier.php`,
+`solver.js`, `lib/`, `ext/`.  They must resolve at:
 - `https://example.com/__ab/pow.php`
 - `https://example.com/__ab/pow-verify.php`
 
-> ✅ **Tip**: keep `/__ab/` excluded from caching and from other WAF rules that might block POST.
+Then load the gate for every PHP request (pick one; details in `docs/ARCHITECTURE.md`):
+
+```ini
+; php-fpm pool / .user.ini
+auto_prepend_file = /var/www/example.com/public/__ab/gate.php
+```
+```nginx
+fastcgi_param PHP_VALUE "auto_prepend_file=/var/www/example.com/public/__ab/gate.php";
+```
+```apache
+php_value auto_prepend_file /var/www/example.com/public/__ab/gate.php   # mod_php
+```
+
+> ✅ **Tip**: keep `/__ab/` excluded from caching and from other WAF rules that might block POST, and make sure `/__ab/lib/` and
+> `/__ab/ext/` are **not** served (the examples deny them).
+> Start with `AB_GATE_MODE=monitor` to see what would be challenged before enforcing (docs/MIGRATION.md).
 
 ---
 
@@ -286,13 +298,15 @@ sudo systemctl reload apache2
 
 ## 🔄 Secret rotation (optional): script + systemd service + timer
 
-Rotating the PoW secret reduces replay value if a cookie/token leaks.
+Rotating the PoW secret reduces replay value if a cookie/token leaks.  (`scripts/rotate-pow-secret.sh.example` handles Apache **and** nginx:
+it rewrites `/etc/apache2/pow.env` and/or `/etc/nginx/ab_pow_secret.conf`.)
 To avoid breaking in-flight challenges, rotate with overlap:
 
 - New secret stored as `AB_POW_SECRET`
 - Old secret preserved as `AB_POW_SECRET_PREV`
 
-✅ For this to work, your `pow-verify.php` should accept either secret when validating.
+✅ The gate, `pow.php` and `pow-verify.php` accept the current and the previous secret.  The previous secret stays valid for exactly one rotation, so
+keep the interval **>= the cookie lifetime** (`AB_COOKIE_TTL`, default 6 h): rotate **daily**, not hourly.
 
 ### A) Rotation script
 
@@ -370,7 +384,7 @@ ProtectHome=true
 ReadWritePaths=/etc/apache2/pow.env
 ```
 
-### C) systemd timer (hourly)
+### C) systemd timer (daily)
 
 Create:
 ```
@@ -379,10 +393,10 @@ Create:
 
 ```ini
 [Unit]
-Description=Hourly rotation for AB_POW_SECRET (pow-shield-php)
+Description=Daily rotation for AB_POW_SECRET (pow-shield-php)
 
 [Timer]
-OnCalendar=hourly
+OnCalendar=daily
 Persistent=true
 RandomizedDelaySec=120
 Unit=rotate-pow-secret.service
@@ -408,11 +422,11 @@ sudo systemctl status rotate-pow-secret.service --no-pager
 
 ---
 
-## 🌐 Install: Apache vhost (PoW gating + skip rules)
+## 🌐 Install: Apache vhost or nginx server block
 
-Use the sanitized examples in `apache/sites-available/`.
+Use the sanitized examples in `apache/sites-available/` or `nginx/sites-available/` (+ `nginx/conf.d/`, `nginx/snippets/`; see `docs/nginx.md`).
 
-Two common patterns:
+Two common patterns for the pre-filter:
 
 **Option A — Redirect to `/__ab/pow.php` (visible PoW URL)**
 - simplest
@@ -420,17 +434,21 @@ Two common patterns:
 
 **Option B — Internal rewrite (clean URL)**
 - keeps the original URL in the address bar
-- uses `[PT]` internally to serve `pow.php`
+- Apache `[PT]` / nginx `rewrite ... last` internally serve `pow.php`
+- with the gate loaded the original `REQUEST_URI` is preserved, so the visitor lands where they wanted
 
-In both options, always skip:
-- `/__ab/*` (prevents loops)
-- `/status/*` (your private panels/JSON)
-- static assets
-- non-GET/HEAD methods
+In both options the pre-filter always skips:
+- `/__ab/*` (prevents loops), `/status/*`, static assets that really exist on disk
+and only looks at the cookie **shape** (`abp=v3.<payload>.<mac>`).  The PHP gate verifies the MAC and also covers POST/PUT/DELETE
+(`AB_GATE_METHODS`) - the pre-filter alone never did.
+
+> Apache note: in `<VirtualHost>` context `RewriteRule` patterns start with `/` (`^/status/`, `^/__ab/`); the old examples used `^status/` which never matched.
 
 ---
 
-## 🛡️ ModSecurity: rate-limit only the PoW endpoints (recommended)
+## 🛡️ ModSecurity (Apache) / limit_req (nginx): rate-limit only the PoW endpoints (recommended)
+
+nginx users: the equivalent zones are in `nginx/conf.d/ab_pow.conf.example`.  The rest of this section is Apache/ModSecurity.
 
 Rules are provided in:
 ```
@@ -557,11 +575,31 @@ Important settings:
 
 ## 🔒 Security notes
 
-- `AB_POW_SECRET` must be long and random (>= 48 chars; 64+ recommended)
+- `AB_POW_SECRET` must be >= 256 bits (`openssl rand -base64 48`); it is never used directly: HKDF-SHA256 derives separate keys for tokens, cookies, nonces and log hashing
+- Everything signed is HMAC-SHA-256 (symmetric; no RSA/ECDSA/DH anywhere); tokens carry `typ` and `alg`, unknown algorithms and `none` are rejected
 - Never commit secrets to git
-- Consider rotating the secret with overlap (`AB_POW_SECRET_PREV`) to reduce replay value
+- Rotate the secret with overlap (`AB_POW_SECRET_PREV`), at most once per cookie lifetime
 - Keep PoW endpoints uncached and allow POST to `/__ab/pow-verify.php`
-- If behind Cloudflare, configure real IP restoration before using per-IP rate limits
+- If behind Cloudflare: restore the real IP from Cloudflare ranges only (mod_remoteip / nginx realip) before using per-IP rate limits, and firewall the origin
+- The decision log (`AB_LOG_DIR`) stores hashed IPs (daily-rotating key), reason codes and canonical paths only; retention 7 days by default
+- Hybrid post-quantum TLS key exchange (X25519MLKEM768): `docs/post-quantum-tls.md`
+
+---
+
+## 🧪 Tests
+
+```bash
+php tests/run.php                  # unit + localhost integration tests
+php tests/run.php --suite=unit
+php tests/run.php --full-tiers     # also solves a real 24-bit challenge
+```
+
+All traffic stays on 127.0.0.1 (the harness refuses any other target).  See `tests/README.md`.
+
+## 📚 More documentation
+
+`docs/ARCHITECTURE.md` · `docs/CONFIG.md` · `docs/MIGRATION.md` (migration + rollback) · `docs/SECURITY-FINDINGS.md` · `docs/nginx.md` ·
+`docs/cloudflare-notes.md` · `docs/post-quantum-tls.md` · `CHANGELOG.md`
 
 ---
 

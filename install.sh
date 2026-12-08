@@ -26,6 +26,7 @@ SKIP_MODSEC="no"
 USE_LETSENCRYPT="no"
 LETSENCRYPT_EMAIL=""
 USE_DEFAULT_VHOST="no"
+SERVER_KIND="auto"          # apache | nginx | auto
 INTERACTIVE=1
 
 # Script directory
@@ -70,7 +71,8 @@ OPTIONS:
     -k, --key PATH              SSL key path (optional)
     -l, --letsencrypt EMAIL     Use Let's Encrypt with email
     -e, --enable                Enable site with a2ensite after install
-    -s, --skip-modsec           Skip ModSecurity installation
+    -s, --skip-modsec           Skip ModSecurity installation (Apache only; nginx uses limit_req)
+    --server apache|nginx       Web server to configure (default: auto-detect, Apache if both/none)
     --default-vhost             Install to default Apache vhost (no domain needed)
     -n, --non-interactive       Run without prompts (requires all flags)
     -h, --help                  Show this help message
@@ -101,35 +103,67 @@ check_root() {
     fi
 }
 
+detect_server() {
+    if [[ "$SERVER_KIND" != "auto" ]]; then
+        return
+    fi
+    local have_apache=0 have_nginx=0
+    command -v apache2 &> /dev/null && have_apache=1
+    command -v nginx &> /dev/null && have_nginx=1
+    if [[ $have_nginx -eq 1 && $have_apache -eq 0 ]]; then
+        SERVER_KIND="nginx"
+    elif [[ $have_nginx -eq 1 && $have_apache -eq 1 && $INTERACTIVE -eq 1 ]]; then
+        read -p "Both Apache and nginx are installed. Configure which one? (apache/nginx) [apache]: " SERVER_KIND
+        SERVER_KIND=${SERVER_KIND:-apache}
+        [[ "$SERVER_KIND" == "nginx" ]] || SERVER_KIND="apache"
+    else
+        SERVER_KIND="apache"
+    fi
+    log_info "Web server: $SERVER_KIND"
+}
+
 check_dependencies() {
     log_info "Checking dependencies..."
-    
+
     local missing_deps=()
     local pkg_deps=()
-    
-    # Check for commands and map to packages
-    if ! command -v apache2 &> /dev/null; then
-        missing_deps+=("apache2")
-        pkg_deps+=("apache2")
+
+    if [[ "$SERVER_KIND" == "nginx" ]]; then
+        if ! command -v nginx &> /dev/null; then
+            missing_deps+=("nginx")
+            pkg_deps+=("nginx")
+        fi
+        if ! command -v php &> /dev/null; then
+            missing_deps+=("php")
+            pkg_deps+=("php-cli")
+        fi
+        if ! ls /usr/sbin/php-fpm* &> /dev/null; then
+            missing_deps+=("php-fpm")
+            pkg_deps+=("php-fpm")
+        fi
+    else
+        if ! command -v apache2 &> /dev/null; then
+            missing_deps+=("apache2")
+            pkg_deps+=("apache2")
+        fi
+        if ! command -v php &> /dev/null; then
+            missing_deps+=("php")
+            pkg_deps+=("php" "libapache2-mod-php")
+        fi
     fi
-    
-    if ! command -v php &> /dev/null; then
-        missing_deps+=("php")
-        pkg_deps+=("php" "libapache2-mod-php")
-    fi
-    
+
     if ! command -v openssl &> /dev/null; then
         missing_deps+=("openssl")
         pkg_deps+=("openssl")
     fi
-    
+
     if [[ ${#missing_deps[@]} -gt 0 ]]; then
         log_warn "Missing dependencies: ${missing_deps[*]}"
-        
+
         if [[ $INTERACTIVE -eq 1 ]]; then
             read -p "Install missing dependencies now? (y/n) [y]: " install_deps
             install_deps=${install_deps:-y}
-            
+
             if [[ "$install_deps" =~ ^[Yy]$ ]]; then
                 log_info "Installing dependencies..."
                 apt-get update
@@ -185,6 +219,14 @@ parse_args() {
             --default-vhost)
                 USE_DEFAULT_VHOST="yes"
                 shift
+                ;;
+            --server)
+                SERVER_KIND="$2"
+                if [[ "$SERVER_KIND" != "apache" && "$SERVER_KIND" != "nginx" ]]; then
+                    log_error "--server must be apache or nginx"
+                    exit 1
+                fi
+                shift 2
                 ;;
             -n|--non-interactive)
                 INTERACTIVE=0
@@ -286,12 +328,16 @@ prompt_config() {
         ENABLE_SITE="no"
     fi
     
-    # ModSecurity
+    # ModSecurity (Apache only - nginx uses limit_req_zone from nginx/conf.d/ab_pow.conf.example)
     echo ""
-    read -p "Install/configure ModSecurity? (y/n) [y]: " modsec_choice
-    modsec_choice=${modsec_choice:-y}
-    if [[ ! "$modsec_choice" =~ ^[Yy]$ ]]; then
+    if [[ "$SERVER_KIND" == "nginx" ]]; then
         SKIP_MODSEC="yes"
+    else
+        read -p "Install/configure ModSecurity? (y/n) [y]: " modsec_choice
+        modsec_choice=${modsec_choice:-y}
+        if [[ ! "$modsec_choice" =~ ^[Yy]$ ]]; then
+            SKIP_MODSEC="yes"
+        fi
     fi
 }
 
@@ -347,6 +393,7 @@ show_config_summary() {
         echo "Domain:           $DOMAIN"
     fi
     
+    echo "Web server:       $SERVER_KIND"
     echo "Web Root:         $WEBROOT"
     
     if [[ "$USE_LETSENCRYPT" = "yes" ]]; then
@@ -383,15 +430,53 @@ install_certbot() {
     if ! command -v certbot &> /dev/null; then
         log_info "Installing certbot..."
         apt-get update
-        apt-get install -y certbot python3-certbot-apache
+        if [[ "$SERVER_KIND" == "nginx" ]]; then
+            apt-get install -y certbot
+        else
+            apt-get install -y certbot python3-certbot-apache
+        fi
         log_success "Certbot installed"
     else
         log_success "Certbot already installed"
     fi
 }
 
+obtain_letsencrypt_cert_nginx() {
+    log_info "Obtaining Let's Encrypt certificate for $DOMAIN (nginx, webroot)..."
+    local temp_conf="/etc/nginx/conf.d/$DOMAIN-acme-temp.conf"
+    mkdir -p "$WEBROOT/.well-known/acme-challenge"
+    cat > "$temp_conf" << EOF
+server {
+    listen 80;
+    listen [::]:80;
+    server_name $DOMAIN www.$DOMAIN;
+    root $WEBROOT;
+    location ^~ /.well-known/acme-challenge/ { try_files \$uri =404; }
+    location / { return 404; }
+}
+EOF
+    nginx -t && systemctl reload nginx
+    if certbot certonly --webroot -w "$WEBROOT" -d "$DOMAIN" -d "www.$DOMAIN" \
+        --email "$LETSENCRYPT_EMAIL" --agree-tos --non-interactive; then
+        SSL_CERT="/etc/letsencrypt/live/$DOMAIN/fullchain.pem"
+        SSL_KEY="/etc/letsencrypt/live/$DOMAIN/privkey.pem"
+        log_success "Let's Encrypt certificate obtained"
+    else
+        log_error "Failed to obtain Let's Encrypt certificate"
+        log_warn "Continuing without SSL..."
+        USE_LETSENCRYPT="no"
+    fi
+    rm -f "$temp_conf"
+    nginx -t && systemctl reload nginx || true
+}
+
 obtain_letsencrypt_cert() {
     if [[ "$USE_LETSENCRYPT" != "yes" ]]; then
+        return
+    fi
+
+    if [[ "$SERVER_KIND" == "nginx" ]]; then
+        obtain_letsencrypt_cert_nginx
         return
     fi
     
@@ -457,9 +542,9 @@ install_pow_secret() {
         # Install rotation script
         install -m 0755 "$rotate_script" /usr/local/sbin/rotate-pow-secret.sh
         
-        # Run it to generate initial secret
+        # Run it to generate initial secret (writes the Apache SetEnv include and/or the nginx fastcgi_param include)
         log_info "Generating initial secret..."
-        /usr/local/sbin/rotate-pow-secret.sh
+        POW_TARGET="$SERVER_KIND" /usr/local/sbin/rotate-pow-secret.sh
         
         log_success "Initial secret generated via rotation script"
     else
@@ -476,49 +561,45 @@ install_pow_secret() {
         log_success "Initial secret created manually"
     fi
     
-    log_success "PoW secret configured at /etc/apache2/pow.env"
+    if [[ "$SERVER_KIND" == "nginx" ]]; then
+        log_success "PoW secret configured at /etc/nginx/ab_pow_secret.conf"
+    else
+        log_success "PoW secret configured at /etc/apache2/pow.env"
+    fi
 }
 
 deploy_pow_endpoints() {
     log_info "Deploying PoW endpoints to $WEBROOT..."
-    
+
     # Ensure webroot exists
     mkdir -p "$WEBROOT"
-    
-    # Create __ab directory
+
+    if [[ ! -f "$SCRIPT_DIR/__ab/pow.php" ]] || [[ ! -f "$SCRIPT_DIR/__ab/gate.php" ]] || [[ ! -d "$SCRIPT_DIR/__ab/lib" ]]; then
+        log_error "pow-shield files not found in $SCRIPT_DIR/__ab/ (need pow.php, pow-verify.php, gate.php, lib/)"
+        exit 1
+    fi
+
+    # Copy the whole tree (v3 = gate.php + lib/ + solver.js + endpoints), not just three files
     mkdir -p "$WEBROOT/__ab"
-    
-    # Copy PoW files
-    if [[ -f "$SCRIPT_DIR/__ab/pow.php" ]]; then
-        cp "$SCRIPT_DIR/__ab/pow.php" "$WEBROOT/__ab/"
-        log_success "Copied pow.php"
-    else
-        log_error "pow.php not found in $SCRIPT_DIR/__ab/"
-        exit 1
-    fi
-    
-    if [[ -f "$SCRIPT_DIR/__ab/pow-verify.php" ]]; then
-        cp "$SCRIPT_DIR/__ab/pow-verify.php" "$WEBROOT/__ab/"
-        log_success "Copied pow-verify.php"
-    else
-        log_error "pow-verify.php not found in $SCRIPT_DIR/__ab/"
-        exit 1
-    fi
-    
-        if [[ -f "$SCRIPT_DIR/__ab/pow_tier.php" ]]; then
-        cp "$SCRIPT_DIR/__ab/pow_tier.php" "$WEBROOT/__ab/"
-        log_success "Copied pow_tier.php"
-    else
-        log_error "pow_tier.php not found in $SCRIPT_DIR/__ab/"
-        exit 1
-    fi
-    
+    cp -r "$SCRIPT_DIR/__ab/." "$WEBROOT/__ab/"
+
     # Set permissions
     chown -R www-data:www-data "$WEBROOT/__ab"
-    chmod 755 "$WEBROOT/__ab"
-    chmod 644 "$WEBROOT/__ab"/*.php
-    
-    log_success "PoW endpoints deployed"
+    find "$WEBROOT/__ab" -type d -exec chmod 755 {} \;
+    find "$WEBROOT/__ab" -type f -exec chmod 644 {} \;
+
+    # php-fpm / CGI: load the authoritative gate for every PHP request via .user.ini
+    # (mod_php uses php_value in the vhost, nginx uses fastcgi_param PHP_VALUE - both are configured elsewhere)
+    local user_ini="$WEBROOT/.user.ini"
+    if [[ -f "$user_ini" ]] && ! grep -q "__ab/gate.php" "$user_ini"; then
+        log_warn "$user_ini exists: add this line yourself:  auto_prepend_file = $WEBROOT/__ab/gate.php"
+    elif [[ ! -f "$user_ini" ]]; then
+        printf '; pow-shield-php authoritative gate\nauto_prepend_file = %s/__ab/gate.php\n' "$WEBROOT" > "$user_ini"
+        chown www-data:www-data "$user_ini" 2>/dev/null || true
+        chmod 644 "$user_ini"
+    fi
+
+    log_success "PoW endpoints deployed (gate: $WEBROOT/__ab/gate.php)"
 }
 
 deploy_assets() {
@@ -532,6 +613,46 @@ deploy_assets() {
     else
         log_warn "Assets directory not found, skipping..."
     fi
+}
+
+# Apache pre-filter block shared by every generated 443 vhost.
+# The PHP gate (auto_prepend_file) is the authoritative check; these rules only look at the cookie SHAPE.
+emit_prefilter_block() {
+    cat << 'PREFILTER'
+    RewriteEngine On
+
+    # NOTE: in <VirtualHost> context RewriteRule patterns start with "/" (not like .htaccess)
+    # 0) /status/ is never challenged
+    RewriteRule ^/status(/|$) - [L]
+
+    # 1) the anti-bot endpoints themselves (prevents loops)
+    RewriteRule ^/__ab/ - [L]
+
+    # 2) pre-filter GET/HEAD only. The PHP gate also refuses POST/PUT/DELETE without a valid cookie.
+    RewriteCond %{REQUEST_METHOD} !^(GET|HEAD)$ [NC]
+    RewriteRule ^ - [L]
+
+    # 3) static assets - only if the file really exists ("/x/wp-login.php.jpg" is not an asset)
+    RewriteCond %{DOCUMENT_ROOT}%{REQUEST_URI} -f
+    RewriteRule \.(?:css|js|png|jpg|jpeg|gif|webp|svg|ico|woff2?|ttf|map)$ - [L,NC]
+
+    # 4) no cookie of the right SHAPE (v3.<payload>.<mac>; v2 accepted so a rollback never loops)
+    RewriteCond %{HTTP:Cookie} !(^|;\s*)abp=v[23]\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+(;|$) [NC]
+    RewriteRule ^ /__ab/pow.php?next=%{REQUEST_URI}&qs=%{QUERY_STRING} [PT,L,NE]
+PREFILTER
+}
+
+# Loads the authoritative gate for every PHP request (mod_php) and hides the gate's library code.
+emit_gate_block() {
+    cat << GATE
+    # pow-shield authoritative gate (php-fpm: .user.ini / pool setting, see docs/ARCHITECTURE.md)
+    <IfModule mod_php.c>
+        php_value auto_prepend_file $WEBROOT/__ab/gate.php
+    </IfModule>
+    <LocationMatch "^/__ab/((lib|ext)(/|\$)|gate\.php\$|pow_tier\.php\$)">
+        Require all denied
+    </LocationMatch>
+GATE
 }
 
 configure_vhost() {
@@ -610,25 +731,9 @@ EOF
         SSLCertificateFile $SSL_CERT
         SSLCertificateKeyFile $SSL_KEY
         
-         # 0) Skip /status/ entirely (no PoW)
-  RewriteRule ^status/ - [L]
+$(emit_prefilter_block)
 
-  
-  # 1) Skip the anti-bot endpoints themselves (prevents loops)
-  RewriteRule ^__ab/ - [L]
-
-  # 2) Only gate GET/HEAD (never gate POST; verify must work)
-  RewriteCond %{REQUEST_METHOD} !^(GET|HEAD)$ [NC]
-  RewriteRule ^ - [L]
-
-  # 3) Skip common static assets
-  RewriteRule \.(?:css|js|png|jpg|jpeg|gif|webp|svg|ico|woff2?|ttf|map)$ - [L,NC]
-
-  # 4) If missing PoW pass cookie, internally serve challenge while keeping original URL
-  # Expect abp=ts.exp.uaHash.sig
-  RewriteCond %{HTTP:Cookie} !(^|;\s*)abp=\d+\.\d+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+(;|$) [NC]
-  RewriteRule ^ /__ab/pow.php?next=%{REQUEST_URI}&qs=%{QUERY_STRING} [PT,L,NE]
-  RewriteRule ^(.*)$ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
+$(emit_gate_block)
         
         <Directory $WEBROOT>
             Options -Indexes +FollowSymLinks
@@ -722,43 +827,9 @@ $ssl_config
     
     # Include PoW secret
     IncludeOptional /etc/apache2/pow.env
-   # PoW Protection Rules
-    RewriteEngine On
-    
-    # Skip __ab endpoints (prevents loops)
-    RewriteCond %{REQUEST_URI} !^/__ab/
-    
-    # Skip static assets
-    RewriteCond %{REQUEST_URI} !\.(css|js|jpg|jpeg|png|gif|ico|svg|woff|woff2|ttf|eot|map|pdf|zip|txt|xml)$ [NC]
-    
-    # Only apply to GET/HEAD requests
-    RewriteCond %{REQUEST_METHOD} ^(GET|HEAD)$
-    
-    # Check for abp cookie
-    RewriteCond %{HTTP_COOKIE} !abp= [NC]
-    
-    # Redirect to PoW challenge
-    RewriteRule ^(.*)$ /__ab/pow.php?next=\$1&qs=%{QUERY_STRING} [L,R=302]
-    
-     # 0) Skip /status/ entirely (no PoW)
-  RewriteRule ^status/ - [L]
+$(emit_prefilter_block)
 
-  
-  # 1) Skip the anti-bot endpoints themselves (prevents loops)
-  RewriteRule ^__ab/ - [L]
-
-  # 2) Only gate GET/HEAD (never gate POST; verify must work)
-  RewriteCond %{REQUEST_METHOD} !^(GET|HEAD)$ [NC]
-  RewriteRule ^ - [L]
-
-  # 3) Skip common static assets
-  RewriteRule \.(?:css|js|png|jpg|jpeg|gif|webp|svg|ico|woff2?|ttf|map)$ - [L,NC]
-
-  # 4) If missing PoW pass cookie, internally serve challenge while keeping original URL
-  # Expect abp=ts.exp.uaHash.sig
-  RewriteCond %{HTTP:Cookie} !(^|;\s*)abp=\d+\.\d+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+(;|$) [NC]
-  RewriteRule ^ /__ab/pow.php?next=%{REQUEST_URI}&qs=%{QUERY_STRING} [PT,L,NE]
-  RewriteRule ^(.*)$ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
+$(emit_gate_block)
 
     
     <Directory $WEBROOT>
@@ -848,6 +919,168 @@ install_modsecurity() {
         fi
     else
         log_warn "Rate limit rules not found, skipping..."
+    fi
+}
+
+# ---------------------------------------------------------------------------------------------
+# nginx support (nginx + php-fpm).  The authoritative check is the PHP gate (auto_prepend_file via
+# fastcgi_param PHP_VALUE); the nginx rules are only a cheap cookie-SHAPE pre-filter + rate limits.
+# ---------------------------------------------------------------------------------------------
+detect_php_fpm_socket() {
+    local sock
+    for sock in /run/php/php*-fpm.sock /var/run/php/php*-fpm.sock; do
+        if [[ -S "$sock" ]]; then
+            echo "$sock"
+            return
+        fi
+    done
+    local v
+    v="$(php -r 'echo PHP_MAJOR_VERSION.".".PHP_MINOR_VERSION;' 2>/dev/null || true)"
+    if [[ -n "$v" ]]; then
+        echo "/run/php/php${v}-fpm.sock"
+    else
+        echo "/run/php/php-fpm.sock"
+    fi
+}
+
+backup_if_exists() {
+    local f="$1"
+    if [[ -f "$f" ]]; then
+        local b="$f.backup.$(date +%Y%m%d_%H%M%S)"
+        cp "$f" "$b"
+        log_info "Backed up $f to $b"
+    fi
+}
+
+nginx_site_http_only() {
+    cat << EOF
+# pow-shield-php (nginx) - HTTP only because no TLS certificate was provided.
+# The pass cookie is not "Secure" in this mode (AB_COOKIE_SECURE=0 in snippets/ab_pow_php.conf).
+# Add TLS (see nginx/sites-available/example.com.conf.example) before going to production.
+server {
+    listen 80${NGINX_DEFAULT_SERVER};
+    listen [::]:80${NGINX_DEFAULT_SERVER};
+    server_name ${NGINX_SERVER_NAMES};
+    root  $WEBROOT;
+    index index.php index.html;
+
+    location ^~ /.well-known/acme-challenge/ { try_files \$uri =404; }
+
+    location ^~ /__ab/lib/ { return 404; }
+    location ^~ /__ab/ext/ { return 404; }
+    location = /__ab/pow.php        { limit_req zone=ab_pow burst=20 nodelay; limit_req_status 429; include snippets/ab_pow_php.conf; }
+    location = /__ab/pow-verify.php { limit_req zone=ab_pow_verify burst=5 nodelay; limit_req_status 429; include snippets/ab_pow_php.conf; }
+    location = /__ab/beacon.php     { limit_req zone=ab_pow_misc burst=60 nodelay; limit_req_status 429; include snippets/ab_pow_php.conf; }
+    location = /__ab/action.php     { limit_req zone=ab_pow_misc burst=30 nodelay; limit_req_status 429; include snippets/ab_pow_php.conf; }
+    location = /__ab/honeypot.php   { include snippets/ab_pow_php.conf; }
+    location ^~ /__ab/ {
+        location ~ \.php\$ { return 404; }
+        add_header Cache-Control "public, max-age=3600";
+        try_files \$uri =404;
+    }
+
+    location ~* \.(?:css|js|png|jpg|jpeg|gif|webp|svg|ico|woff2?|ttf|map)\$ {
+        try_files \$uri =404;
+        expires 7d;
+    }
+    location ~ \.php\$ {
+        try_files \$uri =404;
+        include snippets/ab_pow_php.conf;
+    }
+    location / {
+        if (\$ab_need_challenge) {
+            rewrite ^ /__ab/pow.php last;
+        }
+        try_files \$uri \$uri/ /index.php?\$query_string;
+    }
+    location ^~ /status/ {
+        try_files \$uri \$uri/ /index.php?\$query_string;
+    }
+}
+EOF
+}
+
+configure_nginx_site() {
+    log_info "Configuring nginx..."
+    local conf_d="/etc/nginx/conf.d"
+    local snip_d="/etc/nginx/snippets"
+    mkdir -p "$conf_d" "$snip_d"
+
+    local sock
+    sock="$(detect_php_fpm_socket)"
+    log_info "php-fpm socket: $sock"
+
+    # 1) http{}-context pre-filter map + edge rate limits
+    backup_if_exists "$conf_d/ab_pow.conf"
+    cp "$SCRIPT_DIR/nginx/conf.d/ab_pow.conf.example" "$conf_d/ab_pow.conf"
+
+    # 2) php snippet: gate (auto_prepend_file), secret include, php-fpm socket
+    backup_if_exists "$snip_d/ab_pow_php.conf"
+    sed -e "s#/var/www/example.com/public#$WEBROOT#g" \
+        -e "s#unix:/run/php/php-fpm-example.sock#unix:$sock#g" \
+        "$SCRIPT_DIR/nginx/snippets/ab_pow_php.conf.example" > "$snip_d/ab_pow_php.conf"
+    if [[ -z "$SSL_CERT" ]] || [[ -z "$SSL_KEY" ]]; then
+        printf '\n# no TLS configured: a Secure cookie would never come back over plain HTTP\nfastcgi_param AB_COOKIE_SECURE "0";\n' >> "$snip_d/ab_pow_php.conf"
+    fi
+
+    # 3) the site
+    NGINX_DEFAULT_SERVER=""
+    NGINX_SERVER_NAMES="$DOMAIN www.$DOMAIN"
+    local site_name="$DOMAIN"
+    if [[ "$USE_DEFAULT_VHOST" == "yes" ]] || [[ -z "$DOMAIN" ]]; then
+        NGINX_DEFAULT_SERVER=" default_server"
+        NGINX_SERVER_NAMES="_"
+        site_name="default"
+    fi
+    NGINX_SITE_FILE="/etc/nginx/conf.d/${site_name}.conf"
+    if [[ -d /etc/nginx/sites-available ]]; then
+        NGINX_SITE_FILE="/etc/nginx/sites-available/${site_name}.conf"
+    fi
+    backup_if_exists "$NGINX_SITE_FILE"
+
+    if [[ -n "$SSL_CERT" ]] && [[ -n "$SSL_KEY" ]]; then
+        sed -e "s#/var/www/example.com/public#$WEBROOT#g" \
+            -e "s#/etc/ssl/example.com/fullchain.pem#$SSL_CERT#g" \
+            -e "s#/etc/ssl/example.com/privkey.pem#$SSL_KEY#g" \
+            -e "s#server_name example\.com www\.example\.com;#server_name ${NGINX_SERVER_NAMES};#g" \
+            -e "s#listen 80;#listen 80${NGINX_DEFAULT_SERVER};#; s#listen \[::\]:80;#listen [::]:80${NGINX_DEFAULT_SERVER};#" \
+            -e "s#listen 443 ssl;#listen 443 ssl${NGINX_DEFAULT_SERVER};#; s#listen \[::\]:443 ssl;#listen [::]:443 ssl${NGINX_DEFAULT_SERVER};#" \
+            "$SCRIPT_DIR/nginx/sites-available/example.com.conf.example" > "$NGINX_SITE_FILE"
+    else
+        log_warn "No TLS certificate provided: writing an HTTP-only site (add TLS before production)"
+        nginx_site_http_only > "$NGINX_SITE_FILE"
+    fi
+    log_success "Created: $NGINX_SITE_FILE"
+}
+
+enable_nginx_site() {
+    if [[ "$NGINX_SITE_FILE" == /etc/nginx/sites-available/* ]]; then
+        if [[ "$ENABLE_SITE" == "yes" ]] || [[ "$USE_DEFAULT_VHOST" == "yes" ]]; then
+            ln -sf "$NGINX_SITE_FILE" "/etc/nginx/sites-enabled/$(basename "$NGINX_SITE_FILE")"
+            log_success "Site enabled"
+        else
+            log_info "Site not enabled (ln -s $NGINX_SITE_FILE /etc/nginx/sites-enabled/ when ready)"
+        fi
+    fi
+}
+
+test_nginx_config() {
+    log_info "Testing nginx configuration..."
+    if nginx -t 2>&1; then
+        log_success "nginx configuration is valid"
+        return 0
+    fi
+    log_error "nginx configuration test failed!"
+    return 1
+}
+
+reload_nginx() {
+    log_info "Reloading nginx..."
+    if systemctl reload nginx; then
+        log_success "nginx reloaded successfully"
+    else
+        log_error "Failed to reload nginx (check: systemctl status nginx)"
+        exit 1
     fi
 }
 
@@ -946,7 +1179,25 @@ reload_apache() {
     fi
 }
 
+show_completion_nginx() {
+    echo ""
+    log_success "Installation completed successfully!"
+    echo ""
+    echo "Next steps (nginx):"
+    echo "  * Test:           curl -sI https://${DOMAIN:-YOUR_SERVER}/__ab/pow.php"
+    echo "  * Secret:         /etc/nginx/ab_pow_secret.conf (root 0600, rotated by rotate-pow-secret.timer)"
+    echo "  * Gate:           PHP_VALUE auto_prepend_file in /etc/nginx/snippets/ab_pow_php.conf"
+    echo "  * Site:           ${NGINX_SITE_FILE:-/etc/nginx/...}"
+    echo "  * Behind Cloudflare? cp nginx/conf.d/cloudflare-realip.conf.example /etc/nginx/conf.d/cloudflare-realip.conf"
+    echo "  * Docs:           docs/ARCHITECTURE.md, docs/CONFIG.md, docs/nginx.md"
+    echo ""
+}
+
 show_completion() {
+    if [[ "$SERVER_KIND" == "nginx" ]]; then
+        show_completion_nginx
+        return
+    fi
     echo ""
     log_success "Installation completed successfully!"
     echo ""
@@ -1005,30 +1256,47 @@ show_completion() {
 # Main installation flow
 main() {
     show_banner
-    check_root
-    check_dependencies
     parse_args "$@"
+    check_root
+    detect_server
+    check_dependencies
     prompt_config
     show_config_summary
-    
+
     log_info "Starting installation..."
     echo ""
-    
+
     install_certbot
     obtain_letsencrypt_cert
     install_pow_secret
     deploy_pow_endpoints
     deploy_assets
+
+    if [[ "$SERVER_KIND" == "nginx" ]]; then
+        configure_nginx_site
+        install_systemd_rotation
+
+        if ! test_nginx_config; then
+            log_error "nginx configuration test failed. Fix errors before proceeding."
+            exit 1
+        fi
+
+        enable_nginx_site
+        reload_nginx
+        show_completion
+        return
+    fi
+
     enable_apache_modules
     configure_vhost
     install_modsecurity
     install_systemd_rotation
-    
+
     if ! test_apache_config; then
         log_error "Apache configuration test failed. Fix errors before proceeding."
         exit 1
     fi
-    
+
     enable_site
     reload_apache
     show_completion

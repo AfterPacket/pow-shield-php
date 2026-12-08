@@ -24,6 +24,9 @@ Cloudflare caching must be bypassed for:
 ```text
 /__ab/pow.php
 /__ab/pow-verify.php
+/__ab/beacon.php
+/__ab/action.php
+/__ab/honeypot.php
 
 
 
@@ -49,15 +52,19 @@ If you proxy through Cloudflare, Apache will normally see Cloudflare edge IPs.
 
 To restore real client IPs:
 
-enable Apache mod_remoteip
+enable Apache mod_remoteip (or nginx ngx_http_realip_module)
 
-trust Cloudflare IP ranges
+trust ONLY Cloudflare IP ranges (a forged CF-Connecting-IP from any other peer must be ignored)
 
 use header CF-Connecting-IP
 
 See:
 
 apache/conf-available/cloudflare-realip.conf.example
+nginx/conf.d/cloudflare-realip.conf.example
+scripts/update-cloudflare-ips.sh.example   (keeps the lists current for Apache, nginx, ModSecurity and the PHP gate)
+
+Also firewall the origin so that only Cloudflare can reach 80/443; otherwise anyone can talk to the origin directly.
 
 Why this matters
 
@@ -81,3 +88,14 @@ PoW (pow.php → pow-verify.php)
 Cookie issued (abp)
   ↓
 Protected content
+
+
+---
+
+## nginx
+
+Everything above applies to nginx as well; see `docs/nginx.md`.  Use `nginx/conf.d/cloudflare-realip.conf.example` for the real-IP restoration.
+
+## Post-quantum TLS
+
+See `docs/post-quantum-tls.md` (documentation only).
