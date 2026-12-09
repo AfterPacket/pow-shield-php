@@ -22,6 +22,7 @@ $locations = [
     '__ab/gate.php'             => ['/@version\s+(\S+)/', false],
     '__ab/pow.php'              => ['/@version\s+(\S+)/', false],
     '__ab/pow-verify.php'       => ['/@version\s+(\S+)/', false],
+    '__ab/pow-check.php'        => ['/@version\s+(\S+)/', false],
     '__ab/pow_tier.php'         => ['/@version\s+(\S+)/', false],
     '__ab/action.php'           => ['/@version\s+(\S+)/', false],
     '__ab/action.js'            => ['/@version\s+(\S+)/', false],

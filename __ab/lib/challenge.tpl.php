@@ -75,7 +75,7 @@ $js = static function ($v): string {
     </div>
   </div>
 
-<script nonce="<?= $h($nonce) ?>">
+<script nonce="<?= $h($nonce) ?>" data-cfasync="false">
 (() => {
   'use strict';
   const TOKEN  = <?= $js($token) ?>;

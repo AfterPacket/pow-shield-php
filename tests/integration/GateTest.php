@@ -40,7 +40,7 @@ T::test('no cookie: navigation gets the challenge page; curl/XHR/POST get a 403 
         T::ok(t_is_challenge($r), 'HTML challenge for a browser navigation');
         T::contains('Content-Security-Policy', implode(' ', array_keys($r['headers'])) ? 'Content-Security-Policy' : '');
         T::ok(isset($r['headers']['content-security-policy']));
-        T::eq('no-store, no-cache, must-revalidate, max-age=0', $r['headers']['cache-control'][0]);
+        T::eq('no-store, no-cache, no-transform, must-revalidate, max-age=0', $r['headers']['cache-control'][0]);
 
         $c->accept = '*/*';                          // curl / ffuf / nuclei default
         $r = $c->get('/');

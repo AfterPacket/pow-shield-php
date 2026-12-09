@@ -23,6 +23,7 @@ of a simulated visitor are sent in `CF-Connecting-IP` / `CF-JA4` headers, which 
 | Requirement | Where |
 |-------------|-------|
 | (a) forged cookie rejected | `GateTest :: (a) forged cookies are rejected` |
+| nginx `auth_request` mode (static files, original method / URI / address, fail closed, monitor / off) | `NginxAuthTest` (8) |
 | (b) token replay rejected | `GateTest :: (b) token replay is rejected`, `StoreTest :: atomicity across processes` |
 | (c) other IP prefix re-challenged | `GateTest :: (c) cookie replayed from a different IP prefix…` |
 | (d) other TLS fingerprint re-challenged | `TlsBindTest`, `TlsTest`, `NginxTest :: nginx forwards TLS fingerprints…` |

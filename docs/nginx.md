@@ -62,6 +62,47 @@ to `snippets/ab_pow_php.conf` if you did it by hand (the installer does it).
 * nginx does not pass client headers that you set to an empty value with `fastcgi_param HTTP_FOO ""`: this is how inbound `CF-JA4`-style headers are
   stripped unless the TCP peer is Cloudflare (see docs/CONFIG.md, TLS fingerprint binding).
 
+## `auth_request` mode (static files too; CloudPanel / Varnish-style two-tier setups)
+
+The default layout loads the gate into PHP (`auto_prepend_file`) and uses a cookie-*shape* check in nginx as a pre-filter.  If you gate with nginx's
+`auth_request` instead - nginx asks a small PHP script about **every** request and proxies it only on a 2xx - use `__ab/pow-check.php`.  Then the signature is
+verified for **static files, downloads and PHP alike**, and PHP needs no `auto_prepend_file`.
+
+```
+browser -> nginx tier 1 (public)  --auth_request-->  /__ab/pow-check.php      204 allow | 401 challenge | 403 refuse | 500 misconfigured (fails closed)
+                      |  204                                    401 -> error_page 401 = @pow_challenge -> /__ab/pow.php (challenge page, URL unchanged)
+                      +--proxy_pass--> nginx tier 2 (127.0.0.1) -> files + php-fpm
+```
+
+Files: `nginx/sites-available/example.com-auth-request.conf.example` (both tiers), `nginx/snippets/ab_pow_env.conf.example` (secret + state dir + settings, included by every
+location that runs a `/__ab` script - `fastcgi_param` is not inherited into a location that has its own), `__ab/pow-check.php`.  The example is exercised against a real
+nginx by `tests/integration/NginxAuthTest.php`, together with a sanitised CloudPanel/Varnish-style production vhost.
+
+* **One check per request needs a proxy tier.**  nginx runs `auth_request` again after every *internal* redirect (`try_files` fallback to `/index.php`, the `index` directive), so a single-tier
+  front controller would be checked twice per page (double counters).  `proxy_pass` has no internal redirect.
+* **What the check does:** the same decision code as the PHP gate (`PowGate::decide`): HMAC v3 cookie, expiry, User-Agent + network binding, revocation, per-cookie rate limit, honeypot decoys and
+  address blocks, empty User-Agent, velocity, tool-UA scoring.  `AB_EXCLUDE_PATHS`, `AB_GATE_METHODS`, `AB_GATE_MODE`, `AB_FAIL_OPEN` work as documented (the check sees the **original**
+  method, URI, address and headers: `fastcgi_params` hands over the main request's `$request_method`, `$request_uri`, `$remote_addr`; tested).
+* **What it cannot do** (a body-less subrequest has no response): the beacon `Link` header, the 404-ratio signal and the hidden honeypot link are switched off in this mode.  A replayed cookie from another
+  network is refused and gets a *normal* challenge - the "one tier harder" escalation and the shared-cookie revocation (`AB_MAX_REBINDS`) need the PHP gate, which carries the old cookie id into the new challenge.
+  Throttling, honeypot hits and blocks all surface as `403` (`auth_request` knows only 2xx / 401 / 403); `AB_GATE_MODE=monitor` means **nothing is ever challenged** (the check is the only gate), it only logs.
+* **Cloudflare:** the page carries `Cache-Control: no-store, no-cache, no-transform` and `data-cfasync="false"` so Rocket Loader / auto-minify leave its nonce-CSP script alone.
+
+### Upgrading a pre-3.0 `auth_request` setup
+
+The 1.x/2.x `pow-check.php` (not shipped in the repository; written per site) validates the old cookie shape `issued.until.uaHash.sig` or `v2.`.  **It cannot read v3 cookies**: with the new
+`pow-verify.php` every visitor who solved the challenge would be sent straight back to it, an endless loop.  So the check, the challenge and the verifier must be replaced together:
+
+1. `__ab/` -> the new directory (it contains the new `pow-check.php`, `pow.php`, `pow-verify.php`, `solver.js`, `lib/`).  Keep the old directory for rollback.
+2. The settings: `nginx/snippets/ab_pow_env.conf.example` -> `/etc/nginx/snippets/ab_pow_env.conf` (secret include, `AB_STATE_DIR`; first hours: `AB_FAIL_OPEN "1"` and `AB_BIND_IP "monitor"`), and
+   `include snippets/ab_pow_env.conf;` in the three locations that run a `/__ab` script: the internal check, the challenge/verifier, and `@pow_challenge`.
+3. `location = /__ab/solver.js { add_header Cache-Control "public, max-age=3600"; try_files $uri =404; }` (the 3.0 challenge loads its Web Worker from a static file; a generic static-asset rule with
+   `expires max` would pin it for ten years).  Everything else in `/__ab/` stays hidden (`location /__ab/ { return 404; }`).
+4. Optional: `fastcgi_param QUERY_STRING "next=$uri";` in `@pow_challenge` returns visitors to the page they asked for instead of the home page.
+5. Cut over (vhost save and directory swap within seconds).  Every visitor solves one new challenge (a fraction of a second at tier 0).  Then remove `AB_FAIL_OPEN`, and `AB_BIND_IP "monitor"` once the real visitor address is confirmed
+   (behind Cloudflare: `realip` must restore `$remote_addr`).
+6. Rollback: put the old directory back; the old scripts read `AB_POW_SECRET` from the environment like the new ones, so the included snippet does not need to be removed.
+
 ## Hardening that pairs well with the gate (optional, http {} context)
 
 ```nginx

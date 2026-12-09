@@ -258,6 +258,10 @@ Two patterns for the pre-filter: **A)** redirect to `/__ab/pow.php?next=…` (vi
 the original `REQUEST_URI` is preserved, so the visitor lands where they wanted.  In both the pre-filter skips `/__ab/*`, `/status/*` and static files that really exist, and only looks at the cookie
 **shape** (`abp=v3.<payload>.<mac>`); the PHP gate verifies the MAC and also covers POST/PUT/DELETE (`AB_GATE_METHODS`), which the pre-filter alone never did.
 
+**nginx `auth_request` instead?**  If you already gate with `auth_request /__ab/pow-check.php` (CloudPanel / Varnish-style proxy setups, or you want the signature verified for static files and downloads too), use the
+shipped `__ab/pow-check.php` and `nginx/sites-available/example.com-auth-request.conf.example`; an old per-site `pow-check.php` cannot read v3 cookies and must be replaced together with `pow.php` / `pow-verify.php`.
+See [`docs/nginx.md`](docs/nginx.md#auth_request-mode-static-files-too-cloudpanel--varnish-style-two-tier-setups) for the mode, its limits and the upgrade steps.
+
 > Apache note: in `<VirtualHost>` context `RewriteRule` patterns start with `/` (`^/status/`, `^/__ab/`); the old examples used `^status/`, which never matched.  nginx note: `location` blocks are matched against the decoded,
 > slash-merged, dot-segment-resolved `$uri`, the same canonical form the gate computes.
 

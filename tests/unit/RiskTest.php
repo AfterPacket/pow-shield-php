@@ -81,7 +81,7 @@ T::test('F11: challenge page cannot be XSS-ed through next/qs and sends a nonce 
     T::notContains('</script><script>alert(1)', $html, 'raw script breakout');
     T::ok(preg_match('/const TARGET\s*=\s*"[^"]*\\\\u003C/i', $html) === 1, 'angle brackets are \\u003C-escaped inside the JSON string');
     T::ok(substr_count($html, '<script') === 1, 'exactly one script element');
-    T::ok(preg_match('/<script nonce="[A-Za-z0-9+\/=]{20,}">/', $html) === 1, 'script carries a nonce');
+    T::ok(preg_match('/<script nonce="[A-Za-z0-9+\/=]{20,}" data-cfasync="false">/', $html) === 1, 'script carries a nonce (and data-cfasync="false": Cloudflare Rocket Loader must not rewrite it)');
 });
 
 T::test('challenge tokens are bound to IP prefix + UA and carry a 128-bit jti', function () {

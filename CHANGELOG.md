@@ -5,6 +5,16 @@ All notable changes to pow-shield-php.  Format: [Keep a Changelog](https://keepa
 
 ## [3.0.0-dev] - Unreleased (branch `dev`)
 
+### nginx `auth_request` mode
+
+- `__ab/pow-check.php`: an internal `auth_request` endpoint that runs the same decision code as the PHP gate and answers with a status code only (204 allow, 401 challenge, 403 refuse, 500 fail closed / 204 with `AB_FAIL_OPEN=1`);
+  beacon, 404-ratio and hidden-link signals (which need the response) are switched off in this mode.  The signature is verified for static files, downloads and PHP alike.
+- `nginx/sites-available/example.com-auth-request.conf.example` (public tier with `auth_request` + `proxy_pass`, loopback tier with php-fpm), `nginx/snippets/ab_pow_env.conf.example`, docs (`docs/nginx.md`: the mode, its limits,
+  and how to upgrade a pre-3.0 `auth_request` setup whose own `pow-check.php` cannot read v3 cookies).
+- Challenge page: `Cache-Control: ... no-transform` and `data-cfasync="false"` on the script so Cloudflare Rocket Loader / auto-minify cannot break the nonce-CSP script.
+- Tests: `NginxAuthTest` (8) on a real nginx + php-cgi, against the shipped example AND a sanitised production vhost: challenge for static html / pdf, solve, forged and legacy cookies, exempt paths, original method / URI / address
+  seen by the check, realip binding, honeypot, rate limit, fail closed / fail open / `off` / `monitor`.
+
 ### Embedder hooks (for the WordPress plugin and other hosts)
 
 - `PowVerify::handle()` (`lib/Verify.php`) is the transport-independent verification core; `pow-verify.php` is now a thin wrapper.

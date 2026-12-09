@@ -1,0 +1,147 @@
+# ==============================================================================================
+# EXAMPLE.COM  -  nginx `auth_request` layout: a public proxy tier in front of a loopback backend tier
+# pow-shield-php v3.0.0-dev
+#
+# Tier 1 (public, TLS): asks the INTERNAL endpoint /__ab/pow-check.php about EVERY request and acts on the status code only
+#     204 -> proxy it to tier 2     401 -> challenge page (error_page 401 = @pow_challenge)     403 -> refused     500 -> misconfigured (fails closed)
+# Tier 2 (127.0.0.1 only): serves the files and talks to php-fpm.  It is the layout CloudPanel / Varnish setups already have.
+#
+# Compared with the pre-filter layout (example.com.conf.example)
+#   + the pass cookie is fully verified (HMAC, expiry, User-Agent + network binding, revocation, rate limit) for STATIC files and downloads
+#     too, not only for PHP requests; PHP needs no auto_prepend_file
+#   - the beacon `Link` header, the 404-ratio signal and the hidden honeypot link need the response: not available here
+#   - a replayed cookie from another network is refused and gets a normal challenge, but the "one tier harder" escalation and the
+#     shared-cookie revocation (AB_MAX_REBINDS) need the PHP gate (they carry the old cookie id into the new challenge)
+#   - why two tiers: nginx runs auth_request again after every INTERNAL redirect (try_files fallback, `index`), so a single-tier
+#     front controller would be checked twice per page.  proxy_pass has no internal redirect: exactly one check per request.
+#
+# Install:
+#   cp nginx/snippets/ab_pow_env.conf.example         /etc/nginx/snippets/ab_pow_env.conf
+#   install -m 0600 nginx/ab_pow_secret.conf.example  /etc/nginx/ab_pow_secret.conf   # then: scripts/rotate-pow-secret.sh
+#   cp nginx/sites-available/example.com-auth-request.conf.example /etc/nginx/sites-available/example.com.conf
+#   ln -s ../sites-available/example.com.conf /etc/nginx/sites-enabled/ && nginx -t && systemctl reload nginx
+#   behind Cloudflare: also nginx/conf.d/cloudflare-realip.conf.example, so REMOTE_ADDR / $remote_addr is the visitor and not the edge
+# ==============================================================================================
+
+server {
+    listen 80;
+    listen [::]:80;
+    server_name example.com www.example.com;
+
+    location ^~ /.well-known/acme-challenge/ {
+        root /var/www/example.com/public;
+        try_files $uri =404;
+    }
+    location / {
+        return 301 https://$host$request_uri;
+    }
+}
+
+# ---- tier 1: public ---------------------------------------------------------------------------------------------------------
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    http2 on;                      # nginx >= 1.25.1.  Older nginx: use "listen 443 ssl http2;" instead
+    server_name example.com www.example.com;
+
+    root  /var/www/example.com/public;
+
+    ssl_certificate     /etc/ssl/example.com/fullchain.pem;
+    ssl_certificate_key /etc/ssl/example.com/privkey.pem;
+    ssl_protocols       TLSv1.2 TLSv1.3;
+
+    add_header X-Content-Type-Options "nosniff" always;
+
+    # The check: internal only, no request body.  It receives the ORIGINAL request through fastcgi_params
+    # (REQUEST_URI, REQUEST_METHOD, REMOTE_ADDR, the Cookie and User-Agent headers).
+    location = /__ab/pow-check.php {
+        internal;
+        include fastcgi_params;
+        fastcgi_param SCRIPT_FILENAME $document_root/__ab/pow-check.php;
+        fastcgi_pass_request_body off;
+        fastcgi_param CONTENT_LENGTH "";
+        fastcgi_pass unix:/run/php/php-fpm-example.sock;
+        include snippets/ab_pow_env.conf;
+    }
+
+    # The challenge page, served for any 401 from the check.  The visitor stays on the URL they asked for; QUERY_STRING decides where they
+    # land after solving ("next=$uri" = the page they asked for, without its query string; "next=/" = the home page).
+    location @pow_challenge {
+        include fastcgi_params;
+        fastcgi_param SCRIPT_FILENAME $document_root/__ab/pow.php;
+        fastcgi_param SCRIPT_NAME     /__ab/pow.php;
+        fastcgi_param QUERY_STRING    "next=$uri";
+        fastcgi_pass unix:/run/php/php-fpm-example.sock;
+        include snippets/ab_pow_env.conf;
+        add_header Cache-Control "no-store" always;
+    }
+
+    # The challenge page's endpoints (reachable without a pass).  EXACT locations win over every regex location.
+    # Own edge rate limits: see conf.d/ab_pow.conf.example (limit_req zones) if you use them.
+    location = /__ab/pow.php {
+        include fastcgi_params;
+        fastcgi_param SCRIPT_FILENAME $document_root/__ab/pow.php;
+        fastcgi_pass unix:/run/php/php-fpm-example.sock;
+        include snippets/ab_pow_env.conf;
+        add_header Cache-Control "no-store" always;
+    }
+    location = /__ab/pow-verify.php {
+        include fastcgi_params;
+        fastcgi_param SCRIPT_FILENAME $document_root/__ab/pow-verify.php;
+        fastcgi_pass unix:/run/php/php-fpm-example.sock;
+        include snippets/ab_pow_env.conf;
+        add_header Cache-Control "no-store" always;
+    }
+    # per-request PoW for forms (docs/ACTIONS.md), optional:
+    # location = /__ab/action.php { include fastcgi_params; fastcgi_param SCRIPT_FILENAME $document_root/__ab/action.php;
+    #                               fastcgi_pass unix:/run/php/php-fpm-example.sock; include snippets/ab_pow_env.conf; }
+
+    # Browser scripts of the challenge / of per-request PoW (static, public).  Everything else in /__ab/ (the library, gate.php ...) is hidden.
+    location = /__ab/solver.js { add_header Cache-Control "public, max-age=3600"; try_files $uri =404; }
+    location = /__ab/action.js { add_header Cache-Control "public, max-age=3600"; try_files $uri =404; }
+    location ^~ /__ab/         { return 404; }
+
+    # ---- exemptions: served by tier 1 itself, no pass needed ----------------------------------------------------------------
+    location ^~ /.well-known/acme-challenge/ {
+        try_files $uri =404;
+    }
+    # static assets: only existing files, no PHP call per asset
+    location ~* \.(?:css|js|png|jpg|jpeg|gif|webp|svg|ico|woff2?|ttf|map)$ {
+        try_files $uri =404;
+        expires 7d;
+    }
+    # your own exemptions (webhooks, status panel ...): proxy them WITHOUT auth_request, e.g.
+    # location ^~ /status/ { proxy_pass http://127.0.0.1:8080; proxy_set_header Host $host; proxy_set_header X-Real-IP $remote_addr; }
+    # or keep them below and add  fastcgi_param AB_EXCLUDE_PATHS "/status,/webhooks";  to snippets/ab_pow_env.conf (the check answers 204).
+
+    # ---- everything else: checked, then proxied ------------------------------------------------------------------------------
+    location / {
+        auth_request /__ab/pow-check.php;
+        error_page 401 = @pow_challenge;
+
+        proxy_pass http://127.0.0.1:8080;
+        proxy_set_header Host              $host;
+        proxy_set_header X-Real-IP         $remote_addr;
+        proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}
+
+# ---- tier 2: loopback only (never reachable from the internet) ------------------------------------------------------------------
+server {
+    listen 127.0.0.1:8080;
+    server_name example.com www.example.com;
+    root  /var/www/example.com/public;
+    index index.php index.html;
+
+    location / {
+        try_files $uri $uri/ /index.php?$query_string;
+    }
+    location ~ \.php$ {
+        try_files $uri =404;
+        include fastcgi_params;
+        fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;
+        fastcgi_param HTTPS on;                       # tier 1 terminated TLS
+        fastcgi_pass unix:/run/php/php-fpm-example.sock;
+    }
+}

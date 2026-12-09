@@ -1,0 +1,23 @@
+# /etc/nginx/snippets/ab_pow_env.conf
+#
+# `auth_request` layout (nginx/sites-available/example.com-auth-request.conf.example): included by EVERY location that runs a
+# /__ab/*.php script - pow-check.php, pow.php, pow-verify.php (and action.php if you use per-request PoW).  In this layout the gate is
+# NOT loaded with auto_prepend_file; nginx asks pow-check.php about every request instead.
+# (The auto_prepend layout keeps the same values in snippets/ab_pow_php.conf.)
+#
+# fastcgi_param directives are NOT inherited into a location that has its own fastcgi_param lines, which is why this is a snippet:
+# one place to edit, included wherever it is needed.
+
+# secret: root-only file (0600) written by scripts/rotate-pow-secret.sh.example:   fastcgi_param AB_POW_SECRET "...";
+include /etc/nginx/ab_pow_secret.conf;
+
+# persistent state (revocations, honeypot blocks, single-use token ids, counters); owned by the php-fpm user, mode 0700
+fastcgi_param AB_STORE      "file";
+fastcgi_param AB_STATE_DIR  "/var/lib/ab_pow";
+
+# ---- optional (docs/CONFIG.md has the full list) ----------------------------------------------------------------------------
+# fastcgi_param AB_GATE_MODE      "enforce";        # off | monitor | enforce.  In auth_request mode `monitor` means NOTHING is ever challenged
+# fastcgi_param AB_FAIL_OPEN      "1";              # first hours of a roll-out only: serve the site (204) instead of failing closed (500)
+# fastcgi_param AB_BIND_IP        "monitor";        # until REMOTE_ADDR is confirmed to be the real visitor address (realip / AB_TRUSTED_PROXIES)
+# fastcgi_param AB_EXCLUDE_PATHS  "/status,/api";   # paths that never need a pass (canonical path, segment match, no query string)
+# fastcgi_param AB_GATE_METHODS   "GET,HEAD";       # gate only these methods (default: all)

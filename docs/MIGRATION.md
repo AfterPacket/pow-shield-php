@@ -21,6 +21,11 @@
 6. Optional: bind to TLS fingerprints (`docs/CONFIG.md`), per-action PoW (`docs/ACTIONS.md`), honeypots / beacon / velocity / 404 ratio / tool UAs (`docs/DETECTION.md`).  Each ships in `monitor`.
    Honeypots need the decoy routing rule from the new vhost examples (`RewriteRule … /__ab/honeypot.php [PT,L,NC]` / nginx `location ~* … { rewrite ^ /__ab/honeypot.php last; }`).
 
+## Upgrading an nginx `auth_request` setup
+
+A pre-3.0 site that gates with `auth_request /__ab/pow-check.php` has its own per-site `pow-check.php` that only understands the old cookie format: replace it (and `pow.php`, `pow-verify.php`) with the new
+`__ab/` together, add the settings snippet and the `solver.js` location, and cut over in one step.  Step-by-step and rollback: [`nginx.md`](nginx.md#upgrading-a-pre-30-auth_request-setup).
+
 ## Rotation interval
 
 The previous secret stays valid for exactly one rotation.  The old systemd timer rotated **hourly**, which invalidated every visitor's
