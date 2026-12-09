@@ -61,6 +61,8 @@ page) and `PowVerify::handle($request, $post)` (the transport-independent verifi
 | `AB_TIER_T1/T2/T3` | `20 50 80` | score thresholds |
 | `AB_CHALLENGE_TTL` | `120` | seconds a challenge token is valid (mobile >= 180, privacy >= 300) |
 | `AB_CHALLENGE_STATUS` | `200` | HTTP status of the interstitial page |
+| `AB_MEME_SRC` | `https://raw.githubusercontent.com/AfterPacket/pow-shield-php/main/assets/img/clank.jpg` | picture above the status text.  A same-origin path (`/assets/img/clank.jpg`) or an `https://` URL; `none` hides it.  An https URL adds only its origin to the page's CSP `img-src`; anything else (`http://`, `//host`, junk) falls back to the default |
+| `AB_FOOTER_GIF` | `https://lassiter.eu/assets/img/5465.gif` | picture in the footer credit (shown at 20 px); same rules as `AB_MEME_SRC`.  **Privacy:** with the two hot-linked defaults the visitor's browser requests a picture from GitHub and one from the author's server (IP and User-Agent are visible to them, no Referer is sent).  For a fully first-party page set `AB_MEME_SRC=/assets/img/clank.jpg` (the file ships in `assets/img/`) and `AB_FOOTER_GIF=none` or a path of your own |
 | `AB_SHOW_VERSION` | `1` | print `PoW Shield v<version>` in the challenge page footer and `<meta name="generator">`; `0` hides it |
 | `AB_BOT_PATHS` | `/.env,/wp-login.php,/xmlrpc.php,/admin,/phpmyadmin,/.git,/server-status` | whole-segment matches that add risk |
 

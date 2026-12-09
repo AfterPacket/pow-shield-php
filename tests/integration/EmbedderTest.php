@@ -4,7 +4,7 @@ declare(strict_types=1);
 T::suite('Embedder hooks (integration)');
 
 T::test('challenge page: CDN no-store headers, Vary: Cookie, nonce CSP with optional extra origins', function () {
-    t_srv(['AB_CSP_ORIGINS' => 'https://www.example.test https://cdn.example.test:8443 javascript:alert(1) https://evil.test/x'], function (Server $s) {
+    t_srv(['AB_CSP_ORIGINS' => 'https://www.example.test https://cdn.example.test:8443 javascript:alert(1) https://evil.test/x', 'AB_MEME_SRC' => '/assets/img/clank.jpg', 'AB_FOOTER_GIF' => 'none'], function (Server $s) {
         $r = (new Client($s->port))->get('/');
         T::eq(200, $r['status']);
         $h = $r['headers'];

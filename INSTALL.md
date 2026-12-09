@@ -385,8 +385,11 @@ All settings are listed in `docs/CONFIG.md`.
 Settings (Apache `SetEnv` / nginx `fastcgi_param`):
 
 ```
-AB_MEME_SRC=/assets/img/your-image.jpg      # image above the status text (same-origin path)
-AB_FOOTER_GIF=/assets/img/your-footer.gif
+AB_MEME_SRC=/assets/img/your-image.jpg      # image above the status text: a same-origin path or an https:// URL, `none` hides it
+                                            #   default: hot-linked from GitHub (raw.githubusercontent.com/AfterPacket/pow-shield-php/main/assets/img/clank.jpg)
+AB_FOOTER_GIF=/assets/img/your-footer.gif   # footer credit picture, same rules; default: https://lassiter.eu/assets/img/5465.gif
+                                            #   (hot-linked pictures: the visitor's IP/User-Agent are visible to GitHub / lassiter.eu, no Referer is sent;
+                                            #    fully first-party: AB_MEME_SRC=/assets/img/clank.jpg  AB_FOOTER_GIF=none)
 AB_SHOW_VERSION=0                           # hide "PoW Shield v3.x" on the page
 ```
 The markup lives in `__ab/lib/challenge.tpl.php` and the CSS in `__ab/lib/challenge.css.txt` if you want to restyle it.

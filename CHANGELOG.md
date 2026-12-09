@@ -5,6 +5,13 @@ All notable changes to pow-shield-php.  Format: [Keep a Changelog](https://keepa
 
 ## [3.0.0-dev] - Unreleased (branch `dev`)
 
+### Challenge page pictures
+
+- `AB_MEME_SRC` defaults to the repository's own `assets/img/clank.jpg` on GitHub (`raw.githubusercontent.com/AfterPacket/pow-shield-php/main/...`), `AB_FOOTER_GIF` to `https://lassiter.eu/assets/img/5465.gif`: a fresh install needs no local
+  picture files.  Both settings accept a same-origin path, an `https://` URL (only its origin is added to the CSP `img-src`) or `none`; `http://`, `//host` and junk fall back to the defaults.  The footer image carries `referrerpolicy="no-referrer"`.
+  Privacy: with the defaults the visitor's browser contacts GitHub and the author's server (IP, User-Agent; no Referer).  `AB_MEME_SRC=/assets/img/clank.jpg` + `AB_FOOTER_GIF=none` keep the page first-party.
+- Tests: `ChallengeImagesTest`.  `.gitattributes`: pictures are binary.  Note: `clank.jpg` is a WebP image that kept its historical `.jpg` name (browsers decode by content).
+
 ### nginx `auth_request` mode
 
 - `__ab/pow-check.php`: an internal `auth_request` endpoint that runs the same decision code as the PHP gate and answers with a status code only (204 allow, 401 challenge, 403 refuse, 500 fail closed / 204 with `AB_FAIL_OPEN=1`);

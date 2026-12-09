@@ -6,7 +6,7 @@
 [![Apache 2.4+](https://img.shields.io/badge/apache-2.4+-red.svg)](https://httpd.apache.org/)
 [![nginx](https://img.shields.io/badge/nginx-1.18+-009639.svg)](https://nginx.org/)
 
-A lightweight **Proof-of-Work (PoW)** gateway for PHP sites that reduces abusive traffic **without CAPTCHAs, third-party services or tracking**.  
+A lightweight **Proof-of-Work (PoW)** gateway for PHP sites that reduces abusive traffic **without CAPTCHAs, third-party services or tracking** (the one exception is opt-out: the challenge page hot-links two pictures by default, see `AB_MEME_SRC` / `AB_FOOTER_GIF`).  
 After a browser completes a **SHA-256** work check it receives a signed cookie (`abp`) and gets normal access; sensitive actions (login, registration, ...) can
 additionally require fresh work per request.  Works with **Apache or nginx**: the security logic is PHP (`__ab/gate.php`, loaded with `auto_prepend_file`),
 the web-server configuration is only a cheap pre-filter and edge rate limit.
@@ -205,7 +205,7 @@ Everything removed is backed up first (`*.removed.<timestamp>`, `/tmp/__ab.backu
 ### 1) Deploy `/__ab/` and the assets
 
 Copy the **whole** `__ab/` directory into the site's document root (not just `pow.php`).  It must resolve at `https://example.com/__ab/pow.php` and `…/pow-verify.php`.
-Place `assets/img/clank.jpg` (optional UI image) at `/assets/img/clank.jpg` or point `AB_MEME_SRC` at your own.  Keep `/__ab/` out of caches and out of WAF rules that block POST,
+The challenge page's two pictures are hot-linked by default (the meme from this repository on GitHub, the footer GIF from lassiter.eu), so nothing has to be copied; for a fully first-party page copy `assets/img/clank.jpg` to `/assets/img/clank.jpg` and set `AB_MEME_SRC=/assets/img/clank.jpg` and `AB_FOOTER_GIF=none` (or a path of your own), see `assets/img/README.md`.  Keep `/__ab/` out of caches and out of WAF rules that block POST,
 and make sure `/__ab/lib/` and `/__ab/ext/` are **never served** (both server examples deny them).
 
 ### 2) Load the gate for every PHP request
@@ -445,6 +445,7 @@ The secret rotation interval is shorter than `AB_COOKIE_TTL` (only one previous 
 - Keep PoW endpoints uncached and allow POST to `/__ab/pow-verify.php`; never serve `/__ab/lib` or `/__ab/ext`
 - Behind Cloudflare: restore the real IP from Cloudflare ranges only (mod_remoteip / nginx realip), firewall the origin; forwarded headers and TLS-fingerprint headers are ignored (and stripped) unless the TCP peer is trusted
 - The decision log (`AB_LOG_DIR`) stores hashed IPs (daily-rotating key), reason codes and canonical paths only - no raw IPs, User-Agents, cookies, query strings or usernames; retention 7 days by default
+- Privacy: the challenge page hot-links two pictures by default (GitHub and the author's server see the visitor's IP and User-Agent, no Referer); `AB_MEME_SRC=/assets/img/clank.jpg` + `AB_FOOTER_GIF=none` keep it first-party
 - Hybrid post-quantum TLS key exchange: [`docs/post-quantum-tls.md`](docs/post-quantum-tls.md)
 
 ---

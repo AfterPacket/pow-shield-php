@@ -4,3 +4,6 @@
 *.php text eol=lf
 *.gif binary
 *.jpg binary
+*.png binary
+*.webp binary
+*.ico binary
