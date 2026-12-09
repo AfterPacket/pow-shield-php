@@ -15,6 +15,14 @@ include /etc/nginx/ab_pow_secret.conf;
 fastcgi_param AB_STORE      "file";
 fastcgi_param AB_STATE_DIR  "/var/lib/ab_pow";
 
+# ---- behind Cloudflare WITHOUT nginx realip ($remote_addr is then a Cloudflare edge address, different for the challenge page and the
+# verification) the single-use challenge token is bound to a network the visitor does not stay in: the first verification is refused
+# (`ip-bind` in the decision log), a retry works.  Believe CF-Connecting-IP, but only from Cloudflare's own ranges (one CIDR per line,
+# e.g. curl -s https://www.cloudflare.com/ips-v4 and /ips-v6; readable by the php-fpm user and inside its open_basedir):
+# fastcgi_param AB_TRUSTED_PROXIES_FILE "/var/lib/ab_pow/cloudflare-ips.txt";
+# fastcgi_param AB_REALIP_HEADER        "CF-Connecting-IP";
+# (With nginx realip instead - set_real_ip_from + real_ip_header - $remote_addr is already the visitor and nothing is needed here.)
+
 # ---- optional (docs/CONFIG.md has the full list) ----------------------------------------------------------------------------
 # fastcgi_param AB_GATE_MODE      "enforce";        # off | monitor | enforce.  In auth_request mode `monitor` means NOTHING is ever challenged
 # fastcgi_param AB_FAIL_OPEN      "1";              # first hours of a roll-out only: serve the site (204) instead of failing closed (500)

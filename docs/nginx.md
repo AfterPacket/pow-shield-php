@@ -86,6 +86,11 @@ nginx by `tests/integration/NginxAuthTest.php`, together with a sanitised CloudP
 * **What it cannot do** (a body-less subrequest has no response): the beacon `Link` header, the 404-ratio signal and the hidden honeypot link are switched off in this mode.  A replayed cookie from another
   network is refused and gets a *normal* challenge - the "one tier harder" escalation and the shared-cookie revocation (`AB_MAX_REBINDS`) need the PHP gate, which carries the old cookie id into the new challenge.
   Throttling, honeypot hits and blocks all surface as `403` (`auth_request` knows only 2xx / 401 / 403); `AB_GATE_MODE=monitor` means **nothing is ever challenged** (the check is the only gate), it only logs.
+* **Behind Cloudflare the real visitor address must reach PHP.**  Symptom otherwise: the first verification is refused (the page says "Couldn't complete the check. Please retry."), a retry works; the decision log shows `"ev":"verify","why":"ip-bind"`.
+  The challenge token is bound to the network it was issued to, and without real-IP restoration the challenge page and the verification arrive from different Cloudflare edge addresses.  Fix: nginx `realip`
+  (`set_real_ip_from` + `real_ip_header CF-Connecting-IP`; careful if an allow/deny list keyed on `$remote_addr` also restricts the origin to Cloudflare), **or** leave nginx alone and let PHP believe the header only from Cloudflare's
+  ranges: `fastcgi_param AB_TRUSTED_PROXIES_FILE "<file with one CIDR per line>";` + `fastcgi_param AB_REALIP_HEADER "CF-Connecting-IP";` (commented lines in `snippets/ab_pow_env.conf.example`).  Note that `AB_BIND_IP=monitor`
+  relaxes only the *cookie* binding, never the token's.  The same address feeds every per-IP counter (verify rate limit, honeypot blocks): without it they apply to a whole Cloudflare edge.
 * **Cloudflare:** the page carries `Cache-Control: no-store, no-cache, no-transform` and `data-cfasync="false"` so Rocket Loader / auto-minify leave its nonce-CSP script alone.
 
 ### Upgrading a pre-3.0 `auth_request` setup

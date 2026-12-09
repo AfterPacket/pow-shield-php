@@ -30,7 +30,7 @@ Check a deployment with `php scripts/ab-cli.php --env-file <your env file> check
 | `AB_COOKIE_NAME` | `abp` | change the web-server pre-filter regex too |
 | `AB_COOKIE_TTL` | `21600` | pass lifetime in seconds (keep <= secret rotation interval) |
 | `AB_COOKIE_SECURE` | `1` | `0` only for plain-HTTP development |
-| `AB_BIND_IP` | `enforce` | bind pass to the client network prefix; mismatch re-challenges one tier higher |
+| `AB_BIND_IP` | `enforce` | bind the PASS COOKIE to the client network prefix (`off|monitor|enforce`); mismatch re-challenges one tier higher.  The single-use challenge TOKEN is always bound to the network it was issued to (a verification from another prefix is refused: `ip-bind`); behind a CDN make sure the real visitor address is restored (see `AB_TRUSTED_PROXIES`, docs/nginx.md) |
 | `AB_BIND_V4_BITS` / `AB_BIND_V6_BITS` | `24` / `56` | prefix lengths |
 | `AB_CID_RATE` / `AB_CID_RATE_MODE` | `240` / `enforce` | requests per minute per pass cookie |
 | `AB_VERIFY_RATE` | `20` | `/__ab/pow-verify.php` attempts per minute per IP |
