@@ -4,7 +4,7 @@ declare(strict_types=1);
 /**
  * /__ab/beacon.php  -  asset-ratio beacon (a 1x1 transparent GIF).
  *
- * @version 3.0.0-dev
+ * @version 3.0.0-main
  *
  * After a pass the gate adds   Link: </__ab/beacon.php?t=<signed token>>; rel=preload; as=image   to HTML navigations.  A real browser fetches
  * the image on its own; scrapers and scanners that only read HTML never do.  Many HTML loads with (almost) no beacon loads for one pass

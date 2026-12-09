@@ -4,7 +4,7 @@ declare(strict_types=1);
 /**
  * examples/login.php  -  per-request proof-of-work on a login form (plain PHP, no framework).
  *
- * @version 3.0.0-dev
+ * @version 3.0.0-main
  *
  * Copy next to your own login handler.  It shows the complete pattern:
  *

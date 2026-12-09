@@ -1,6 +1,6 @@
 # apache/
 
-Apache 2.4 examples for pow-shield-php v3.0.0-dev (the nginx counterparts live in [`../nginx/`](../nginx/README.md)).  Guide: [`../docs/apache.md`](../docs/apache.md).
+Apache 2.4 examples for pow-shield-php v3.0.0-main (the nginx counterparts live in [`../nginx/`](../nginx/README.md)).  Guide: [`../docs/apache.md`](../docs/apache.md).
 
 | File | What it is |
 |------|------------|

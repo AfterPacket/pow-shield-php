@@ -1,6 +1,6 @@
 # Running pow-shield-php with nginx
 
-> pow-shield-php v3.0.0-dev.  The Apache counterpart of this page is [apache.md](apache.md).
+> pow-shield-php v3.0.0-main.  The Apache counterpart of this page is [apache.md](apache.md).
 
 The gate is plain PHP (`__ab/gate.php`), so it behaves identically under Apache and nginx; only the web-server glue differs.
 

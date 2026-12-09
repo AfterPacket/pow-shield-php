@@ -1,6 +1,6 @@
 # Running pow-shield-php with Apache
 
-> pow-shield-php v3.0.0-dev.  The nginx counterpart of this page is [nginx.md](nginx.md); both describe the same architecture: the PHP gate
+> pow-shield-php v3.0.0-main.  The nginx counterpart of this page is [nginx.md](nginx.md); both describe the same architecture: the PHP gate
 > (`__ab/gate.php`) is authoritative, the web-server rules are a cheap pre-filter and edge rate limit.
 
 | Piece | Apache | nginx |

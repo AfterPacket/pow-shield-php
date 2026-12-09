@@ -1,6 +1,6 @@
-# Security findings (audit of pow-shield-php, branch `dev`)
+# Security findings (audit of pow-shield-php, merged into `main`)
 
-> pow-shield-php v3.0.0-dev
+> pow-shield-php v3.0.0-main
 
 Every finding was re-verified against the original code (`main` @ a64b353) before it was fixed.  "Test" names refer to
 `php tests/run.php` (see `tests/README.md`).  Line numbers are from the original files.

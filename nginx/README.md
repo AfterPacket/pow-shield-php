@@ -1,6 +1,6 @@
 # nginx/
 
-nginx + php-fpm examples for pow-shield-php v3.0.0-dev (the Apache counterparts live in [`../apache/`](../apache/README.md)).  Guide: [`../docs/nginx.md`](../docs/nginx.md).
+nginx + php-fpm examples for pow-shield-php v3.0.0-main (the Apache counterparts live in [`../apache/`](../apache/README.md)).  Guide: [`../docs/nginx.md`](../docs/nginx.md).
 These files are exercised for real by `tests/integration/NginxTest.php` and `NginxAuthTest.php` (nginx + php-cgi on loopback).
 
 | File | Goes to | What it is |

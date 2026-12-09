@@ -4,7 +4,7 @@ declare(strict_types=1);
 /**
  * /__ab/pow-check.php  -  nginx `auth_request` endpoint (internal).
  *
- * @version 3.0.0-dev
+ * @version 3.0.0-main
  *
  * For sites that gate with nginx's `auth_request` instead of (or in front of) the PHP `auto_prepend_file` gate:
  * nginx asks this script about EVERY request under `location /` - static files, HTML and PHP alike - before it serves or proxies it.

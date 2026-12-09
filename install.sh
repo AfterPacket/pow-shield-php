@@ -2,7 +2,7 @@
 #
 # pow-shield-php Installation Script
 # https://github.com/AfterPacket/pow-shield-php
-# Version: 3.0.0-dev
+# Version: 3.0.0-main
 #
 # This script automates the installation and configuration of pow-shield-php
 # with interactive prompts and safe deployment options.

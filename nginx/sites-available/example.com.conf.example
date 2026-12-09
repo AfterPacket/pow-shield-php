@@ -1,6 +1,6 @@
 # ==============================================================================================
 # EXAMPLE.COM  -  nginx + php-fpm   (the nginx counterpart of apache/sites-available/example.com.conf.example)
-# pow-shield-php v3.0.0-dev
+# pow-shield-php v3.0.0-main
 #
 # pow-shield v3 architecture
 #   * AUTHORITATIVE gate: /__ab/gate.php, loaded with auto_prepend_file (snippets/ab_pow_php.conf),

@@ -1,6 +1,6 @@
 # ModSecurity global config notes (Apache, sanitized)
 
-> pow-shield-php v3.0.0-dev.  nginx does not use ModSecurity v2 rules: it uses `limit_req` (see [nginx.md](nginx.md)).  ModSecurity v3 for nginx has no persistent per-IP
+> pow-shield-php v3.0.0-main.  nginx does not use ModSecurity v2 rules: it uses `limit_req` (see [nginx.md](nginx.md)).  ModSecurity v3 for nginx has no persistent per-IP
 > collections, which the rate-limit rules rely on.
 
 This repo does not ship a full `/etc/modsecurity/modsecurity.conf`.  It documents the minimum global settings expected for the PoW endpoint limiter

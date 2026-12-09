@@ -4,7 +4,7 @@ declare(strict_types=1);
 /**
  * /__ab/honeypot.php  -  landing point for decoy paths (/.env, /.git/config, /backup.sql, ...).
  *
- * @version 3.0.0-dev
+ * @version 3.0.0-main
  *
  * The web server routes requests for paths that do NOT exist on this site here (Apache `RewriteRule ... [PT]`, nginx `rewrite ... last`).
  * No legitimate visitor ever asks for them, so a hit says "automated reconnaissance".  Behaviour (AB_HONEYPOT_MODE):

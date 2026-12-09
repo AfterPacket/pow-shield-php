@@ -4,7 +4,7 @@ declare(strict_types=1);
 /**
  * /__ab/action.php  -  issues a per-request proof-of-work challenge for a sensitive action.
  *
- * @version 3.0.0-dev
+ * @version 3.0.0-main
  *
  *   POST action=login [acct=<username>]   (same-origin fetch from action.js)
  *   -> {"ok":true,"token":"v3...","bits":18,"ph":"sha256","exp":1700000120,"action":"login"}

@@ -1,5 +1,5 @@
 # ==============================
-# EXAMPLE.COM VHOSTS  (Apache 2.4 + PHP)        pow-shield-php v3.0.0-dev
+# EXAMPLE.COM VHOSTS  (Apache 2.4 + PHP)        pow-shield-php v3.0.0-main
 #
 # pow-shield v3 architecture
 #   * AUTHORITATIVE gate:  /__ab/gate.php, loaded with auto_prepend_file, fully

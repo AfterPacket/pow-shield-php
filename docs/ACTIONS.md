@@ -1,6 +1,6 @@
 # Per-request proof-of-work for sensitive actions
 
-> pow-shield-php v3.0.0-dev - Item 3.  Library: `__ab/lib/Action.php`, endpoint `__ab/action.php`, browser helper `__ab/action.js`,
+> pow-shield-php v3.0.0-main - Item 3.  Library: `__ab/lib/Action.php`, endpoint `__ab/action.php`, browser helper `__ab/action.js`,
 > example `examples/login.php`.  The WordPress hooks (`authenticate`, `wp_login_failed`, `registration_errors`, `lostpassword_post`,
 > `preprocess_comment` / `rest_pre_insert_comment`, `parse_request` for search) live in the pow-shield-wp plugin
 > (`includes/class-pow-actions.php`) and use the same primitives; see "Embedding in another application" below.

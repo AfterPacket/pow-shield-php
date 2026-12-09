@@ -5,7 +5,7 @@ declare(strict_types=1);
 /**
  * pow-shield operator CLI (never exposed over HTTP - it lives outside __ab/).
  *
- * @version 3.0.0-dev
+ * @version 3.0.0-main
  *
  *   php scripts/ab-cli.php [--env-file FILE] check
  *   php scripts/ab-cli.php [--env-file FILE] revoke <cid|cookie-value>

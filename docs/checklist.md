@@ -1,6 +1,6 @@
 # Installation checklist (Apache and nginx)
 
-> pow-shield-php v3.0.0-dev.  Tick the boxes for your web server; the rest applies to both.  `install.sh` covers most of this (`--server apache|nginx`);
+> pow-shield-php v3.0.0-main.  Tick the boxes for your web server; the rest applies to both.  `install.sh` covers most of this (`--server apache|nginx`);
 > side-by-side details: [apache.md](apache.md) / [nginx.md](nginx.md).
 
 ## Files

@@ -4,7 +4,7 @@ declare(strict_types=1);
 /**
  * /__ab/gate.php  -  authoritative pow-shield gate.
  *
- * @version 3.0.0-dev
+ * @version 3.0.0-main
  *
  * Load it for every PHP request with auto_prepend_file, e.g.
  *

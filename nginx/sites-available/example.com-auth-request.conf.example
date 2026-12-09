@@ -1,6 +1,6 @@
 # ==============================================================================================
 # EXAMPLE.COM  -  nginx `auth_request` layout: a public proxy tier in front of a loopback backend tier
-# pow-shield-php v3.0.0-dev
+# pow-shield-php v3.0.0-main
 #
 # Tier 1 (public, TLS): asks the INTERNAL endpoint /__ab/pow-check.php about EVERY request and acts on the status code only
 #     204 -> proxy it to tier 2     401 -> challenge page (error_page 401 = @pow_challenge)     403 -> refused     500 -> misconfigured (fails closed)

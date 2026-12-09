@@ -1,6 +1,6 @@
 # pow-shield-php
 
-[![Version](https://img.shields.io/badge/version-3.0.0--dev-orange.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-3.0.0--main-orange.svg)](CHANGELOG.md)
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPLv3-green.svg)](https://opensource.org/licenses/GPL-3.0)
 [![PHP 8+](https://img.shields.io/badge/php-8+-blue.svg)](https://www.php.net/)
 [![Apache 2.4+](https://img.shields.io/badge/apache-2.4+-red.svg)](https://httpd.apache.org/)
@@ -11,7 +11,7 @@ After a browser completes a **SHA-256** work check it receives a signed cookie (
 additionally require fresh work per request.  Works with **Apache or nginx**: the security logic is PHP (`__ab/gate.php`, loaded with `auto_prepend_file`),
 the web-server configuration is only a cheap pre-filter and edge rate limit.
 
-**Version:** 3.0.0-dev (see [`VERSION`](VERSION) and [`CHANGELOG.md`](CHANGELOG.md); the cookie/token wire format is `v3`).
+**Version:** 3.0.0-main (see [`VERSION`](VERSION) and [`CHANGELOG.md`](CHANGELOG.md); the cookie/token wire format is `v3`).
 
 > **Honest limits.** A PoW gate raises the *cost* of automation; it cannot prove that a visitor is human.  A determined agent that drives a real browser
 > (or anything that can compute SHA-256) can still pass - once per identity, at a price that grows with suspicion.  What v3 does is break the *cheap* paths
@@ -113,7 +113,7 @@ gate, in `pow.php` and in `pow-verify.php`.
 
 ```
 pow-shield-php/
-├─ VERSION                 # product version (3.0.0-dev); scripts/set-version.php keeps every printed copy in sync
+├─ VERSION                 # product version (3.0.0-main); scripts/set-version.php keeps every printed copy in sync
 ├─ __ab/
 │  ├─ gate.php             # authoritative gate (auto_prepend_file)
 │  ├─ pow.php              # challenge page

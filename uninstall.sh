@@ -2,7 +2,7 @@
 #
 # pow-shield-php Uninstallation Script
 # https://github.com/AfterPacket/pow-shield-php
-# Version: 3.0.0-dev
+# Version: 3.0.0-main
 #
 # This script removes pow-shield-php configuration and files
 #

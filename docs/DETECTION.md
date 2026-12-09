@@ -1,6 +1,6 @@
 # Behavioural detection and revocation
 
-> pow-shield-php v3.0.0-dev - Item 4.  Library: `__ab/lib/Detect.php`; endpoints `__ab/beacon.php`, `__ab/honeypot.php`; web-server routing for decoys in
+> pow-shield-php v3.0.0-main - Item 4.  Library: `__ab/lib/Detect.php`; endpoints `__ab/beacon.php`, `__ab/honeypot.php`; web-server routing for decoys in
 > `apache/…` and `nginx/…`.  Everything here ships in **monitor** mode: it evaluates and logs what *would* happen and changes no response until you set `enforce`.
 
 The gate proves a client solved a PoW; detection watches what the client does **afterwards**, keyed by the random pass-cookie id (`cid`) - never by fingerprinting,

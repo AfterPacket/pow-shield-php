@@ -4,7 +4,7 @@ declare(strict_types=1);
 /**
  * /__ab/pow-verify.php  -  verifies a PoW solution and issues the pass cookie.
  *
- * @version 3.0.0-dev
+ * @version 3.0.0-main
  *
  *   challenge token : v3 / typ=chal  (HMAC-SHA-256, HKDF sub-key "chal")
  *   pass cookie     : v3 / typ=pass  (HMAC-SHA-256, HKDF sub-key "pass")

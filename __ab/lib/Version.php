@@ -10,7 +10,7 @@ declare(strict_types=1);
  */
 final class PowVersion
 {
-    public const VERSION = '3.0.0-dev';
+    public const VERSION = '3.0.0-main';
     public const NAME = 'pow-shield-php';
     public const TOKEN_FORMAT = 3;
 
@@ -28,7 +28,7 @@ final class PowVersion
         self::$product = null;
     }
 
-    /** "PoW Shield v3.0.0-dev" */
+    /** "PoW Shield v3.0.0-main" */
     public static function label(): string
     {
         return self::$product !== null

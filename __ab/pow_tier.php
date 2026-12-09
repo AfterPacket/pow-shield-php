@@ -4,7 +4,7 @@ declare(strict_types=1);
 /**
  * Backwards compatible procedural wrappers around the v3 library (lib/Risk.php).
  *
- * @version 3.0.0-dev
+ * @version 3.0.0-main
  *
  * Differences from v1/v2 worth knowing:
  *  - state lives in a bounded, atomic PowStore (APCu or sharded flock files), not one

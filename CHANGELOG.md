@@ -1,9 +1,9 @@
 # Changelog
 
-All notable changes to pow-shield-php.  Format: [Keep a Changelog](https://keepachangelog.com/).  No version is tagged or released from the
-`dev` branch; entries are grouped by work item until a maintainer cuts a release.
+All notable changes to pow-shield-php.  Format: [Keep a Changelog](https://keepachangelog.com/).  Nothing is tagged by
+this file; entries are grouped by work item until a maintainer cuts a release.
 
-## [3.0.0-dev] - Unreleased (branch `dev`)
+## [3.0.0-main] - 2026-12-09 (merged from `dev` into `main`; not tagged)
 
 ### Challenge page pictures
 
@@ -62,7 +62,7 @@ All notable changes to pow-shield-php.  Format: [Keep a Changelog](https://keepa
 
 ### Versioning
 
-- Product version **3.0.0-dev** (semantic versioning; `-dev` = unreleased development build) lives in `VERSION` and `PowVersion::VERSION`
+- Product version **3.0.0-main** (semantic versioning; the `-main` suffix marks a build of the `main` branch that has not been tagged as a release: `php scripts/set-version.php 3.0.0` drops it) lives in `VERSION` and `PowVersion::VERSION`
   (`__ab/lib/Version.php`, constant `POW_SHIELD_VERSION`).  It is printed on the challenge page (footer + `<meta name="generator">`, hide with
   `AB_SHOW_VERSION=0`), in `install.sh` / `uninstall.sh` banners, `php scripts/ab-cli.php version|check`, the README badge and every entry-point
   header.  `php scripts/set-version.php X.Y.Z` updates all locations, `--check` (also a unit test) fails on drift.  The token format has its own
