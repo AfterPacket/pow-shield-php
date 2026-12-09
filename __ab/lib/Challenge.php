@@ -57,7 +57,9 @@ final class PowChallenge
     /**
      * The two pictures of the challenge page, hot-linked by default so a fresh install needs no local files:
      *   meme   the repository's own asset on GitHub (assets/img/clank.jpg on `main`)
-     *   footer the author's live GIF (https://lassiter.eu/assets/img/5465.gif)
+     *   footer the author's live GIF (https://lassiter.eu/assets/img/5465.gif).  Cloudflare Hotlink Protection on that zone answers a FOREIGN Referer with
+     *          error 1011 and lets Referer-less requests through (verified): the page sends no Referer (Referrer-Policy: no-referrer + referrerpolicy on the
+     *          <img>), so keep both.
      * Both are fetched by the visitor's browser WITHOUT a Referer (Referrer-Policy: no-referrer), but GitHub / the author's server do see the visitor's IP and
      * User-Agent.  Prefer your own copy?  AB_MEME_SRC=/assets/img/clank.jpg (same-origin path), AB_FOOTER_GIF=none (or a path).
      */
