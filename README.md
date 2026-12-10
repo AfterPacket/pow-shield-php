@@ -386,6 +386,8 @@ Signals fold into one score; reaching `AB_REVOKE_SCORE` (80) revokes the cookie 
 
 Settings are environment variables (`SetEnv` on Apache, `fastcgi_param` on nginx, `env[]` in php-fpm).  The full reference is [`docs/CONFIG.md`](docs/CONFIG.md).
 
+> **⭐ Configuration Templates:** Copy [`docs/nginx-ab_pow_env.conf.template`](docs/nginx-ab_pow_env.conf.template) or [`docs/apache-pow-shield.conf.template`](docs/apache-pow-shield.conf.template) to your server, uncomment the lines you need, and customize the values. These templates include every setting with descriptions, defaults, and recommended rollout vs. production patterns. See [`CONFIG-TEMPLATE-GUIDE.md`](docs/CONFIG-TEMPLATE-GUIDE.md) for step-by-step usage.
+
 | Setting | Default | |
 |---------|---------|--|
 | `AB_POW_SECRET` | - (required, >= 256 bit) | HKDF-derived keys for tokens, cookies, nonces, log hashing |
@@ -467,7 +469,12 @@ All traffic stays on 127.0.0.1 (the harness refuses any other target).  See [`te
 [`docs/SECURITY-FINDINGS.md`](docs/SECURITY-FINDINGS.md) · [`docs/apache.md`](docs/apache.md) · [`docs/nginx.md`](docs/nginx.md) · [`docs/checklist.md`](docs/checklist.md) ·
 [`docs/cloudflare-notes.md`](docs/cloudflare-notes.md) · [`docs/post-quantum-tls.md`](docs/post-quantum-tls.md) · [`CHANGELOG.md`](CHANGELOG.md)
 
-**WordPress:** the plugin [pow-shield-wp](https://github.com/AfterPacket/pow-shield-wp) (2.0.0-dev) vendors this library (`includes/lib`) and gates a WordPress site at the PHP level on Apache or nginx; it has its own README, tests (a real WordPress per scenario) and findings.
+**Configuration Templates:**
+- [`docs/nginx-ab_pow_env.conf.template`](docs/nginx-ab_pow_env.conf.template) - nginx FastCGI environment with all settings
+- [`docs/apache-pow-shield.conf.template`](docs/apache-pow-shield.conf.template) - Apache SetEnv configuration with all settings
+- [`docs/CONFIG-TEMPLATE-GUIDE.md`](docs/CONFIG-TEMPLATE-GUIDE.md) - How to use the templates, recommended patterns
+
+**WordPress:** the plugin [pow-shield-wp](https://github.com/AfterPacket/pow-shield-wp) (3.0.0-main) vendors this library (`includes/lib`) and gates a WordPress site at the PHP level on Apache or nginx; it has its own README, tests (a real WordPress per scenario) and findings; it also includes the same configuration templates.
 
 ---
 
