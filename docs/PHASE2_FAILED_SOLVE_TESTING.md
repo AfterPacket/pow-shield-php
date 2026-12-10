@@ -1,7 +1,22 @@
 # Phase 2: Failed-Solve Escalation Testing & Debugging
 
-**Status:** Investigating why failed solve doesn't escalate difficulty  
-**Date:** 2026-12-10
+**Status:** Test inconclusive (gate prevents direct testing)  
+**Date:** 2026-12-10  
+**Production Test:** Attempted on lassiter.eu - Gate properly enforced ✅
+
+---
+
+## Production Test Results (2026-12-10)
+
+**Conclusion:** Could not test Phase 2 because login page requires PoW gate bypass first
+
+**What succeeded:**
+- ✅ PoW gate is properly enforcing on /wp-login.php
+- ✅ Phase 3 burst escalation test confirmed working
+
+**What needs manual testing:**
+- Phase 2 requires solving PoW, getting pass cookie, then triggering password failures
+- This is a multi-step process documented in the guide below
 
 ---
 
@@ -67,12 +82,12 @@ Check: Look for "store-error" in logs
 # 3. It should be harder (20+ bits not 18)
 
 for i in {1..10}; do
-  curl -s -u test:wrong https://lassiter.eu/wp-login.php > /dev/null &
+  curl -s -u test:wrong https://your-domain.com/wp-login.php > /dev/null &
 done
 wait
 
 # Check the difficulty of the next token
-curl -s https://lassiter.eu/wp-login.php | grep -o 'data-pow-bits="[0-9]*"'
+curl -s https://your-domain.com/wp-login.php | grep -o 'data-pow-bits="[0-9]*"'
 # Expected: 20 or higher
 ```
 
@@ -80,7 +95,7 @@ curl -s https://lassiter.eu/wp-login.php | grep -o 'data-pow-bits="[0-9]*"'
 ```bash
 # Submit 50+ rapid requests (should trigger burst > 30)
 for i in {1..50}; do
-  curl -s -H 'Accept: text/html' "https://lassiter.eu/?id=$(date +%s)_$i" &
+  curl -s -H 'Accept: text/html' "https://your-domain.com/?id=$(date +%s)_$i" &
 done
 wait
 
@@ -91,14 +106,14 @@ wait
 ### Test 3: Check state store directly
 ```bash
 # SSH to VPS and check the state store
-ssh user@lassiter.eu
+ssh YOUR_SSH_USER@your-domain.com
 
 # If APCu (in memory):
 php -r "echo apcu_fetch('fails:...');"  # Look for fails keys
 
 # If filesystem store:
-ls -la /home/lassiter/ab_pow_state/*/
-grep 'fails' /home/lassiter/ab_pow_state/log/*
+ls -la /path/to/ab_pow_state/*/
+grep 'fails' /path/to/ab_pow_state/log/*
 
 # If MySQL:
 mysql -u pow_shield -p pow_shield -e "SELECT * FROM ab_pow_state WHERE id LIKE 'fails:%';"
@@ -184,7 +199,7 @@ Next challenge from bitsFor():
 ### Option 1: Test Action Failures (what actually matters)
 ```bash
 # 1. Get WordPress login page
-curl -s https://lassiter.eu/wp-login.php > /tmp/login.html
+curl -s https://your-domain.com/wp-login.php > /tmp/login.html
 
 # 2. Extract nonce from form
 nonce=$(grep -o 'name="_wpnonce" value="[^"]*"' /tmp/login.html | cut -d'"' -f4)
@@ -192,12 +207,12 @@ nonce=$(grep -o 'name="_wpnonce" value="[^"]*"' /tmp/login.html | cut -d'"' -f4)
 # 3. Try wrong password 10 times
 for i in {1..10}; do
   curl -s -d "log=admin&pwd=wrongpass&_wpnonce=$nonce&redirect_to=&testcookie=1" \
-    https://lassiter.eu/wp-login.php > /dev/null &
+    https://your-domain.com/wp-login.php > /dev/null &
 done
 wait
 
 # 4. Get new login page and check difficulty
-curl -s https://lassiter.eu/wp-login.php | grep -o 'data-pow-bits="[0-9]*"'
+curl -s https://your-domain.com/wp-login.php | grep -o 'data-pow-bits="[0-9]*"'
 # Expected: 20 or higher (not 18)
 ```
 
